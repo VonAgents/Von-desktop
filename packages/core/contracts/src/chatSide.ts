@@ -1,6 +1,8 @@
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { BrandTemplate } from "./office.ts";
+import { ResearchClaim, ResearchSource } from "./research.ts";
 
 /**
  * The Chat side shares the project/thread model with the Code side. A notebook is a project with
@@ -111,6 +113,7 @@ export const DeckSlide = Schema.Struct({
   title: TrimmedNonEmptyString,
   bullets: Schema.Array(TrimmedNonEmptyString),
   notes: Schema.optional(Schema.String),
+  sourceIndices: Schema.optional(Schema.Array(Schema.Int)),
 });
 export type DeckSlide = typeof DeckSlide.Type;
 
@@ -128,6 +131,11 @@ export const DocumentContent = Schema.Struct({
       filePath: Schema.optional(Schema.String),
     }),
   ),
+  /** Optional verified research sources & claims for inline citations and Sources appendix. */
+  sources: Schema.optional(Schema.Array(ResearchSource)),
+  claims: Schema.optional(Schema.Array(ResearchClaim)),
+  /** Optional brand palette/font override. */
+  brandTemplate: Schema.optional(BrandTemplate),
 });
 export type DocumentContent = typeof DocumentContent.Type;
 

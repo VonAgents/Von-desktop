@@ -506,11 +506,33 @@ import {
   ProjectUnderstandingState,
 } from "./projectUnderstanding.ts";
 import {
+  OfficeApplyRedlineActionInput,
+  OfficeApplyRedlineActionResult,
+  OfficeEditSelectionInput,
+  OfficeEditSelectionResult,
+  OfficeFileHashInput,
+  OfficeFileHashResult,
+  OfficeListRedlinesInput,
+  OfficeListRevisionsInput,
+  OfficeRequestError,
+  OfficeRestoreRevisionInput,
+  OfficeRestoreRevisionResult,
+  OfficeRevision,
+  OfficeSaveBytesInput,
+  OfficeSaveBytesResult,
+  DocxRedline,
+} from "./office.ts";
+import {
   ResearchBuildPlanInput,
   ResearchBuildPlanResult,
   ResearchExecuteInput,
   ResearchExecuteResult,
+  ResearchGetRunInput,
+  ResearchListRunsInput,
   ResearchRequestError,
+  ResearchRunControlInput,
+  ResearchRunControlResult,
+  ResearchRunRecord,
   ResearchSaveReportInput,
   ResearchSaveReportResult,
   ResearchSearchConfig,
@@ -880,7 +902,19 @@ export const WS_METHODS = {
   researchTestSearchProvider: "research.testSearchProvider",
   researchBuildPlan: "research.buildPlan",
   researchExecute: "research.execute",
+  researchGetRun: "research.getRun",
+  researchListRuns: "research.listRuns",
+  researchPauseRun: "research.pauseRun",
+  researchFinishEarlyRun: "research.finishEarlyRun",
+  researchCancelRun: "research.cancelRun",
   researchSaveReport: "research.saveReport",
+  officeSaveBytes: "office.saveBytes",
+  officeFileHash: "office.fileHash",
+  officeListRevisions: "office.listRevisions",
+  officeRestoreRevision: "office.restoreRevision",
+  officeListRedlines: "office.listRedlines",
+  officeApplyRedlineAction: "office.applyRedlineAction",
+  officeEditSelection: "office.editSelection",
   skillsScanPreview: "skills.scanPreview",
   safetyGetState: "safety.getState",
   safetyClearRecords: "safety.clearRecords",
@@ -3107,6 +3141,78 @@ const WsResearchSaveReportRpc = Rpc.make(WS_METHODS.researchSaveReport, {
   error: Schema.Union([ResearchRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsResearchGetRunRpc = Rpc.make(WS_METHODS.researchGetRun, {
+  payload: ResearchGetRunInput,
+  success: Schema.NullOr(ResearchRunRecord),
+  error: Schema.Union([ResearchRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsResearchListRunsRpc = Rpc.make(WS_METHODS.researchListRuns, {
+  payload: ResearchListRunsInput,
+  success: Schema.Array(ResearchRunRecord),
+  error: Schema.Union([ResearchRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsResearchPauseRunRpc = Rpc.make(WS_METHODS.researchPauseRun, {
+  payload: ResearchRunControlInput,
+  success: ResearchRunControlResult,
+  error: Schema.Union([ResearchRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsResearchFinishEarlyRunRpc = Rpc.make(WS_METHODS.researchFinishEarlyRun, {
+  payload: ResearchRunControlInput,
+  success: ResearchRunControlResult,
+  error: Schema.Union([ResearchRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsResearchCancelRunRpc = Rpc.make(WS_METHODS.researchCancelRun, {
+  payload: ResearchRunControlInput,
+  success: ResearchRunControlResult,
+  error: Schema.Union([ResearchRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsOfficeSaveBytesRpc = Rpc.make(WS_METHODS.officeSaveBytes, {
+  payload: OfficeSaveBytesInput,
+  success: OfficeSaveBytesResult,
+  error: Schema.Union([OfficeRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsOfficeFileHashRpc = Rpc.make(WS_METHODS.officeFileHash, {
+  payload: OfficeFileHashInput,
+  success: OfficeFileHashResult,
+  error: Schema.Union([OfficeRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsOfficeListRevisionsRpc = Rpc.make(WS_METHODS.officeListRevisions, {
+  payload: OfficeListRevisionsInput,
+  success: Schema.Array(OfficeRevision),
+  error: Schema.Union([OfficeRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsOfficeRestoreRevisionRpc = Rpc.make(WS_METHODS.officeRestoreRevision, {
+  payload: OfficeRestoreRevisionInput,
+  success: OfficeRestoreRevisionResult,
+  error: Schema.Union([OfficeRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsOfficeListRedlinesRpc = Rpc.make(WS_METHODS.officeListRedlines, {
+  payload: OfficeListRedlinesInput,
+  success: Schema.Array(DocxRedline),
+  error: Schema.Union([OfficeRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsOfficeApplyRedlineActionRpc = Rpc.make(WS_METHODS.officeApplyRedlineAction, {
+  payload: OfficeApplyRedlineActionInput,
+  success: OfficeApplyRedlineActionResult,
+  error: Schema.Union([OfficeRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsOfficeEditSelectionRpc = Rpc.make(WS_METHODS.officeEditSelection, {
+  payload: OfficeEditSelectionInput,
+  success: OfficeEditSelectionResult,
+  error: Schema.Union([OfficeRequestError, EnvironmentAuthorizationError]),
+});
+
 const WsSkillsScanPreviewRpc = Rpc.make(WS_METHODS.skillsScanPreview, {
   payload: SkillScanPreviewInput,
   success: SkillScanPreviewResult,
@@ -3252,7 +3358,19 @@ export const WsRpcGroup = RpcGroup.make(
   WsResearchTestSearchProviderRpc,
   WsResearchBuildPlanRpc,
   WsResearchExecuteRpc,
+  WsResearchGetRunRpc,
+  WsResearchListRunsRpc,
+  WsResearchPauseRunRpc,
+  WsResearchFinishEarlyRunRpc,
+  WsResearchCancelRunRpc,
   WsResearchSaveReportRpc,
+  WsOfficeSaveBytesRpc,
+  WsOfficeFileHashRpc,
+  WsOfficeListRevisionsRpc,
+  WsOfficeRestoreRevisionRpc,
+  WsOfficeListRedlinesRpc,
+  WsOfficeApplyRedlineActionRpc,
+  WsOfficeEditSelectionRpc,
   WsSkillsScanPreviewRpc,
   WsSafetyGetStateRpc,
   WsSafetyClearRecordsRpc,

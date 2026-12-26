@@ -56,6 +56,7 @@ export * from "./project.ts";
 export * from "./chatSide.ts";
 export * from "./projectUnderstanding.ts";
 export * from "./research.ts";
+export * from "./office.ts";
 export * from "./reviewInbox.ts";
 export * from "./safety.ts";
 export * from "./workspaceFolders.ts";
