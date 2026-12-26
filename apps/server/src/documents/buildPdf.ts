@@ -11,10 +11,20 @@ const MARGIN = 56;
 const CONTENT_WIDTH = PAGE[0] - MARGIN * 2;
 const LINE_HEIGHT = 1.35;
 
-const BRAND: [number, number, number] = [0.13, 0.24, 0.62];
+const DEFAULT_BRAND: [number, number, number] = [0.13, 0.24, 0.62];
 const TEXT: [number, number, number] = [0.12, 0.16, 0.22];
 const MUTED: [number, number, number] = [0.42, 0.45, 0.5];
 const GRID: [number, number, number] = [0.85, 0.87, 0.9];
+
+const hexToRgbTuple = (hex: string | undefined): [number, number, number] => {
+  const clean = (hex ?? "").replace(/^#/, "").trim();
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return DEFAULT_BRAND;
+  return [
+    Number.parseInt(clean.slice(0, 2), 16) / 255,
+    Number.parseInt(clean.slice(2, 4), 16) / 255,
+    Number.parseInt(clean.slice(4, 6), 16) / 255,
+  ];
+};
 
 /**
  * pdf-lib's standard fonts are WinAnsi-encoded: a character outside that encoding throws. Map
@@ -39,6 +49,7 @@ const toWinAnsi = (text: string): string => {
 };
 
 export const buildPdf = async (content: DocumentContent): Promise<Uint8Array> => {
+  const BRAND = hexToRgbTuple(content.brandTemplate?.primaryColor);
   const document = await PdfLib.PDFDocument.create();
   document.setTitle(content.title);
   document.setCreator("Von");
@@ -221,6 +232,22 @@ export const buildPdf = async (content: DocumentContent): Promise<Uint8Array> =>
         newPage();
         break;
     }
+  }
+  if (content.sources && content.sources.length > 0) {
+    newPage();
+    drawTextLine("Sources & Verification", 16, BRAND, 0, true, 22);
+    y -= 6;
+    drawTable({
+      type: "table",
+      columns: ["#", "Title", "Domain", "Date", "URL"],
+      rows: content.sources.map((s) => [
+        String(s.index),
+        s.title,
+        s.domain,
+        s.publishedDate ?? "undated",
+        s.url,
+      ]),
+    });
   }
   return document.save();
 };

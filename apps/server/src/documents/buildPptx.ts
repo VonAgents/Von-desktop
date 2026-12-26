@@ -67,10 +67,15 @@ interface PptxPresentation {
 }
 const PptxGenJs = PptxGenJS as unknown as new () => PptxPresentation;
 
-const BRAND = "4472C4";
+const DEFAULT_BRAND = "4472C4";
 const TEXT = "1F2937";
 const MUTED = "6B7280";
 const IMAGE_WIDTH = 8.4; // inches, inside a 10" slide with margins
+
+const resolveBrandHex = (hex: string | undefined, fallback: string): string => {
+  const clean = (hex ?? "").replace(/^#/, "").trim();
+  return /^[0-9a-fA-F]{6}$/.test(clean) ? clean.toUpperCase() : fallback;
+};
 
 const toBase64 = (png: Uint8Array): string =>
   `image/png;base64,${Buffer.from(png).toString("base64")}`;
@@ -115,6 +120,8 @@ const slidesFromBlocks = async (
 };
 
 export const buildPptx = async (content: DocumentContent): Promise<Uint8Array> => {
+  const BRAND = resolveBrandHex(content.brandTemplate?.primaryColor, DEFAULT_BRAND);
+  const FONT = content.brandTemplate?.fontFamily || "Calibri";
   const pptx = new PptxGenJs();
   pptx.layout = "LAYOUT_16x9";
 
@@ -128,7 +135,7 @@ export const buildPptx = async (content: DocumentContent): Promise<Uint8Array> =
     fontSize: 40,
     bold: true,
     color: BRAND,
-    fontFace: "Calibri",
+    fontFace: FONT,
   });
   if (content.subtitle !== undefined && content.subtitle.length > 0) {
     title.addText(content.subtitle, {
@@ -138,7 +145,7 @@ export const buildPptx = async (content: DocumentContent): Promise<Uint8Array> =
       h: 0.7,
       fontSize: 20,
       color: MUTED,
-      fontFace: "Calibri",
+      fontFace: FONT,
     });
   }
 
@@ -203,6 +210,57 @@ export const buildPptx = async (content: DocumentContent): Promise<Uint8Array> =
       );
     }
     if (slide.notes !== undefined && slide.notes.length > 0) added.addNotes(slide.notes);
+    // Subtle source footnote line when research sourceIndices are linked to this slide
+    if (content.sources && slide.sourceIndices && slide.sourceIndices.length > 0) {
+      const footnote = slide.sourceIndices
+        .map((idx) => {
+          const src = content.sources!.find((s) => s.index === idx);
+          return src ? `[${idx}] ${src.domain}` : `[${idx}]`;
+        })
+        .join(" · ");
+      added.addText(`Sources: ${footnote}`, {
+        x: 0.6,
+        y: 5.15,
+        w: 8.8,
+        h: 0.3,
+        fontSize: 9,
+        color: MUTED,
+        fontFace: FONT,
+      });
+    }
+  }
+
+  // Final References slide when research sources are attached
+  if (content.sources && content.sources.length > 0) {
+    const refs = pptx.addSlide();
+    refs.background = { color: "FFFFFF" };
+    refs.addText("References", {
+      x: 0.6,
+      y: 0.45,
+      w: 8.8,
+      h: 0.7,
+      fontSize: 26,
+      bold: true,
+      color: TEXT,
+      fontFace: FONT,
+    });
+    refs.addShape("rect", { x: 0.62, y: 1.15, w: 1.6, h: 0.045, fill: { color: BRAND } });
+    refs.addText(
+      content.sources.slice(0, 14).map((s) => ({
+        text: `[${s.index}] ${s.title} (${s.domain}${s.publishedDate ? `, ${s.publishedDate}` : ""})`,
+        options: { bullet: false, breakLine: true },
+      })),
+      {
+        x: 0.6,
+        y: 1.4,
+        w: 8.8,
+        h: 3.9,
+        fontSize: 11,
+        color: TEXT,
+        fontFace: FONT,
+        lineSpacingMultiple: 1.25,
+      },
+    );
   }
 
   for (const block of content.blocks) {

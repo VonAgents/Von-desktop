@@ -21,12 +21,17 @@ import type { DocumentBlock, DocumentContent } from "@von/contracts";
 import { renderChartPng, renderDiagramPng } from "./charts.ts";
 
 /** Word documents: structured content in, real .docx bytes out. */
-const BRAND = "4472c4";
+const DEFAULT_BRAND = "4472c4";
 const IMAGE_WIDTH = 560;
 const IMAGE_HEIGHT = 318; // 900x560 aspect, see charts.ts
 
-const textRun = (text: string, options: Partial<IRunOptions> = {}) =>
-  new TextRun({ text, font: "Calibri", size: 22, ...options });
+const normalizeHex = (hex: string | undefined, fallback: string): string => {
+  const clean = (hex ?? "").replace(/^#/, "").trim();
+  return /^[0-9a-fA-F]{6}$/.test(clean) ? clean.toUpperCase() : fallback;
+};
+
+const textRun = (text: string, options: Partial<IRunOptions> = {}, font = "Calibri") =>
+  new TextRun({ text, font, size: 22, ...options });
 
 const caption = (text: string): Paragraph =>
   new Paragraph({
@@ -48,7 +53,11 @@ const image = (png: Uint8Array): Paragraph =>
     ],
   });
 
-const tableFrom = (block: Extract<DocumentBlock, { readonly type: "table" }>): Table => {
+const tableFrom = (
+  block: Extract<DocumentBlock, { readonly type: "table" }>,
+  brandHex: string = DEFAULT_BRAND,
+  font: string = "Calibri",
+): Table => {
   const totalChars =
     block.columns.reduce((sum, column) => sum + column.length, 0) || block.columns.length;
   const pageWidthDxa = 9360; // letter, 1" margins
@@ -63,11 +72,11 @@ const tableFrom = (block: Extract<DocumentBlock, { readonly type: "table" }>): T
     (width, index) =>
       new TableCell({
         width: { size: width, type: WidthType.DXA },
-        shading: { type: ShadingType.CLEAR, color: "auto", fill: BRAND },
+        shading: { type: ShadingType.CLEAR, color: "auto", fill: brandHex },
         verticalAlign: VerticalAlign.CENTER,
         children: [
           new Paragraph({
-            children: [textRun(block.columns[index] ?? "", { bold: true, color: "FFFFFF" })],
+            children: [textRun(block.columns[index] ?? "", { bold: true, color: "FFFFFF" }, font)],
           }),
         ],
       }),
@@ -79,7 +88,7 @@ const tableFrom = (block: Extract<DocumentBlock, { readonly type: "table" }>): T
           (width, index) =>
             new TableCell({
               width: { size: width, type: WidthType.DXA },
-              children: [new Paragraph({ children: [textRun(row[index] ?? "")] })],
+              children: [new Paragraph({ children: [textRun(row[index] ?? "", {}, font)] })],
             }),
         ),
       }),
@@ -154,22 +163,51 @@ export const docxBlocks = async (
 };
 
 export const buildDocx = async (content: DocumentContent): Promise<Uint8Array> => {
+  const brandHex = normalizeHex(content.brandTemplate?.primaryColor, DEFAULT_BRAND);
+  const font = content.brandTemplate?.fontFamily || "Calibri";
   const children: Array<Paragraph | Table> = [
     new Paragraph({
       heading: HeadingLevel.TITLE,
       spacing: { after: 120 },
-      children: [textRun(content.title, { bold: true, size: 48 })],
+      children: [textRun(content.title, { bold: true, size: 48, color: brandHex }, font)],
     }),
   ];
   if (content.subtitle !== undefined && content.subtitle.length > 0) {
     children.push(
       new Paragraph({
         spacing: { after: 240 },
-        children: [textRun(content.subtitle, { italics: true, size: 26, color: "666666" })],
+        children: [textRun(content.subtitle, { italics: true, size: 26, color: "666666" }, font)],
       }),
     );
   }
   children.push(...(await docxBlocks(content.blocks)));
+  // Append Sources & Verification appendix when research sources are attached
+  if (content.sources && content.sources.length > 0) {
+    children.push(
+      new Paragraph({ children: [], pageBreakBefore: true }),
+      new Paragraph({
+        heading: HeadingLevel.HEADING_1,
+        spacing: { before: 180, after: 120 },
+        children: [textRun("Sources & Verification", { bold: true, color: brandHex }, font)],
+      }),
+      tableFrom(
+        {
+          type: "table",
+          columns: ["#", "Title", "Domain", "Date", "Tier", "URL"],
+          rows: content.sources.map((s) => [
+            String(s.index),
+            s.title,
+            s.domain,
+            s.publishedDate ?? "undated",
+            s.sourceTier ?? "secondary",
+            s.url,
+          ]),
+        },
+        brandHex,
+        font,
+      ),
+    );
+  }
   const document = new Document({
     numbering: {
       config: [
@@ -189,7 +227,7 @@ export const buildDocx = async (content: DocumentContent): Promise<Uint8Array> =
     },
     styles: {
       default: {
-        document: { run: { font: "Calibri", size: 22 } },
+        document: { run: { font, size: 22 } },
       },
     },
     sections: [{ children }],
