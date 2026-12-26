@@ -1,9 +1,12 @@
 import type {
   AssetResource,
+  DocxRedline,
   EnvironmentId,
   GeneratedDocument,
   ScopedThreadRef,
+  SpreadsheetFormulaIssue,
 } from "@von/contracts";
+import { lazy, Suspense } from "react";
 import { useAssetUrlState } from "~/assets/assetUrls";
 import { BrowserDocumentFrame } from "~/components/files/BrowserDocumentFrame";
 import { ChunkedMarkdown } from "~/components/files/ChunkedMarkdown";
@@ -17,8 +20,11 @@ import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { DocumentFallbackCard } from "./DocumentFallbackCard";
 
+const MarkdownEditorSurface = lazy(() => import("~/components/files/office/MarkdownEditorSurface"));
+
 /**
- * Renders the active document using existing file viewers, falling back to a metadata card.
+ * Renders the active document using existing file viewers, upgrading to live editable
+ * BetterOffice / Tiptap surfaces when `editable` is true.
  */
 export function DocumentViewer(props: {
   readonly document: GeneratedDocument;
@@ -27,6 +33,12 @@ export function DocumentViewer(props: {
   readonly workspaceRoot: string | null;
   readonly canOpenNative: boolean;
   readonly canOpenFolder: boolean;
+  readonly editable?: boolean;
+  readonly redlines?: ReadonlyArray<DocxRedline>;
+  readonly formulaIssues?: ReadonlyArray<SpreadsheetFormulaIssue>;
+  readonly onSaveBytes?: (bytes: Uint8Array) => void;
+  readonly onAcceptRedline?: (id: string) => void;
+  readonly onRejectRedline?: (id: string) => void;
   readonly onDownload: () => void;
   readonly onOpenNative: () => void;
   readonly onOpenFolder: () => void;
@@ -46,6 +58,8 @@ function TextDocumentViewer(props: {
   readonly workspaceRoot: string | null;
   readonly canOpenNative: boolean;
   readonly canOpenFolder: boolean;
+  readonly editable?: boolean;
+  readonly onSaveBytes?: (bytes: Uint8Array) => void;
   readonly onDownload: () => void;
   readonly onOpenNative: () => void;
   readonly onOpenFolder: () => void;
@@ -74,6 +88,16 @@ function TextDocumentViewer(props: {
   if (doc.format === "csv") {
     return <DelimitedTablePreview name={doc.fileName} text={contents} delimiter="," />;
   }
+  if (props.editable) {
+    return (
+      <Suspense fallback={<FileSurfaceLoading />}>
+        <MarkdownEditorSurface
+          initialMarkdown={contents}
+          onSaveMarkdown={(md) => props.onSaveBytes?.(new TextEncoder().encode(md))}
+        />
+      </Suspense>
+    );
+  }
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
       <ChunkedMarkdown
@@ -92,6 +116,12 @@ function BinaryDocumentViewer(props: {
   readonly environmentId: EnvironmentId;
   readonly canOpenNative: boolean;
   readonly canOpenFolder: boolean;
+  readonly editable?: boolean;
+  readonly redlines?: ReadonlyArray<DocxRedline>;
+  readonly formulaIssues?: ReadonlyArray<SpreadsheetFormulaIssue>;
+  readonly onSaveBytes?: (bytes: Uint8Array) => void;
+  readonly onAcceptRedline?: (id: string) => void;
+  readonly onRejectRedline?: (id: string) => void;
   readonly onDownload: () => void;
   readonly onOpenNative: () => void;
   readonly onOpenFolder: () => void;
@@ -126,6 +156,12 @@ function BinaryDocumentViewer(props: {
           name={doc.fileName}
           kind={doc.format}
           sizeBytes={doc.sizeBytes}
+          {...(props.editable !== undefined ? { editable: props.editable } : {})}
+          {...(props.redlines ? { redlines: props.redlines } : {})}
+          {...(props.formulaIssues ? { formulaIssues: props.formulaIssues } : {})}
+          {...(props.onSaveBytes ? { onSaveBytes: props.onSaveBytes } : {})}
+          {...(props.onAcceptRedline ? { onAcceptRedline: props.onAcceptRedline } : {})}
+          {...(props.onRejectRedline ? { onRejectRedline: props.onRejectRedline } : {})}
         />
       );
     case "pdf":

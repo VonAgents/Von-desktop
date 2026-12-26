@@ -3,6 +3,7 @@ import { thrownErrorMessage } from "@von/client-runtime/errors";
 /* oxlint-disable react/no-array-index-key -- Spreadsheet rows and columns retain their source positions. */
 import { formatAttachmentSize } from "@von/client-runtime/state/attachments";
 import type { OfficePreviewKind } from "@von/shared/filePreview";
+import type { DocxRedline, SpreadsheetFormulaIssue } from "@von/contracts";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
@@ -36,6 +37,12 @@ export default function OfficeViewer(props: {
   readonly name: string;
   readonly kind: OfficePreviewKind;
   readonly sizeBytes?: number;
+  readonly editable?: boolean;
+  readonly redlines?: ReadonlyArray<DocxRedline>;
+  readonly formulaIssues?: ReadonlyArray<SpreadsheetFormulaIssue>;
+  readonly onSaveBytes?: (bytes: Uint8Array) => void;
+  readonly onAcceptRedline?: (id: string) => void;
+  readonly onRejectRedline?: (id: string) => void;
 }) {
   if (props.kind === "docx" || props.kind === "xlsx" || props.kind === "pptx")
     return (

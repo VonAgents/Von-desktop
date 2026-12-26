@@ -243,6 +243,8 @@ import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementSer
 import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
 import * as ArtifactIndexer from "./documents/ArtifactIndexer.ts";
 import * as DocumentStorage from "./documents/DocumentStorage.ts";
+import * as OfficeEditService from "./documents/OfficeEditService.ts";
+import * as ResearchService from "./research/ResearchService.ts";
 import { layer as layerChatDocumentStore } from "./documents/ChatDocumentStore.ts";
 import * as MemoryStore from "./memory/MemoryStore.ts";
 import * as ThreadPullRequestService from "./orchestration-v2/ThreadPullRequestService.ts";
@@ -962,6 +964,8 @@ const layerMakeRoutes = Layer.mergeAll(
     // Notebook document builds write files and register them in chat_documents; the create_document
     // tool's handler reads the register itself.
     Layer.provide(DocumentStorage.layerDocumentStorage),
+    Layer.provide(OfficeEditService.layer),
+    Layer.provide(ResearchService.layer),
     Layer.provide(layerChatDocumentStore),
     Layer.provide(MemoryStore.layer),
   ),

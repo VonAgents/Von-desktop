@@ -1,3 +1,4 @@
+import type { DocxRedline, SpreadsheetFormulaIssue } from "@von/contracts";
 import { FilePasswordPrompt } from "./FilePasswordPrompt";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import type { OfficePreviewKind } from "@von/shared/filePreview";
@@ -14,12 +15,21 @@ import { previewErrorText, previewFailureText, readOfficeFile } from "./previewF
 const WordDocument = lazy(() => import("./office/WordDocument"));
 const Spreadsheet = lazy(() => import("./office/Spreadsheet"));
 const Presentation = lazy(() => import("./office/Presentation"));
+const DocxEditorSurface = lazy(() => import("./office/DocxEditorSurface"));
+const XlsxEditorSurface = lazy(() => import("./office/XlsxEditorSurface"));
+const PptxEditorSurface = lazy(() => import("./office/PptxEditorSurface"));
 
 export default function OfficeViewer(props: {
   readonly src: string;
   readonly name: string;
   readonly kind: Extract<OfficePreviewKind, "docx" | "xlsx" | "pptx">;
   readonly sizeBytes?: number;
+  readonly editable?: boolean;
+  readonly redlines?: ReadonlyArray<DocxRedline>;
+  readonly formulaIssues?: ReadonlyArray<SpreadsheetFormulaIssue>;
+  readonly onSaveBytes?: (bytes: Uint8Array) => void;
+  readonly onAcceptRedline?: (id: string) => void;
+  readonly onRejectRedline?: (id: string) => void;
 }) {
   const gt = useGT();
   const [incorrectPassword, setIncorrectPassword] = useState<boolean | null>(null);
@@ -131,10 +141,41 @@ export default function OfficeViewer(props: {
         </FileSurfaceNotice>
       ) : null}
       <Suspense fallback={<FileSurfaceLoading />}>
-        {prepared.view ? (
+        {props.editable && !prepared.truncated ? (
+          props.kind === "docx" ? (
+            <DocxEditorSurface
+              bytes={prepared.bytes}
+              fileName={props.name}
+              editable={true}
+              {...(props.redlines ? { redlines: props.redlines } : {})}
+              {...(props.onSaveBytes ? { onSave: props.onSaveBytes } : {})}
+              {...(props.onAcceptRedline ? { onAcceptRedline: props.onAcceptRedline } : {})}
+              {...(props.onRejectRedline ? { onRejectRedline: props.onRejectRedline } : {})}
+              onError={fail}
+            />
+          ) : props.kind === "xlsx" ? (
+            <XlsxEditorSurface
+              bytes={prepared.bytes}
+              fileName={props.name}
+              editable={true}
+              {...(props.formulaIssues ? { formulaIssues: props.formulaIssues } : {})}
+              {...(props.onSaveBytes ? { onSave: props.onSaveBytes } : {})}
+              onError={fail}
+            />
+          ) : (
+            <PptxEditorSurface
+              bytes={prepared.bytes}
+              fileName={props.name}
+              editable={true}
+              {...(props.onSaveBytes ? { onSave: props.onSaveBytes } : {})}
+              onError={fail}
+            />
+          )
+        ) : prepared.view ? (
           <Spreadsheet
             bytes={prepared.bytes}
             view={prepared.view}
+            {...(props.formulaIssues ? { formulaIssues: props.formulaIssues } : {})}
             onDetails={setDetails}
             onError={fail}
           />

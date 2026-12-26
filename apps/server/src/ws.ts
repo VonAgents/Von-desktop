@@ -203,6 +203,7 @@ import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ChatDocumentStore from "./documents/ChatDocumentStore.ts";
 import * as MemoryStore from "./memory/MemoryStore.ts";
 import * as ResearchService from "./research/ResearchService.ts";
+import * as OfficeEditService from "./documents/OfficeEditService.ts";
 import * as NeedsYouService from "./review/NeedsYouService.ts";
 import * as SafetyService from "./skills/SafetyService.ts";
 import * as ProjectUnderstandingService from "./workspace/ProjectUnderstandingService.ts";
@@ -1524,6 +1525,9 @@ export const layerWsRpc = (
       const research = yield* ResearchService.make.pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       );
+      const officeEdit = yield* OfficeEditService.make.pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
       const safety = yield* SafetyService.make.pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       );
@@ -2338,9 +2342,21 @@ export const layerWsRpc = (
         [WS_METHODS.researchGetSearchConfig]: () => research.getSearchConfig(),
         [WS_METHODS.researchSetSearchConfig]: (input) => research.setSearchConfig(input),
         [WS_METHODS.researchTestSearchProvider]: (input) => research.testSearchProvider(input),
-        [WS_METHODS.researchBuildPlan]: (input) => research.buildPlan(input.query),
+        [WS_METHODS.researchBuildPlan]: (input) => research.buildPlan(input.query, input.depth),
         [WS_METHODS.researchExecute]: (input) => research.executeResearch(input),
+        [WS_METHODS.researchGetRun]: (input) => research.getRun(input.runId),
+        [WS_METHODS.researchListRuns]: (input) => research.listRuns(input),
+        [WS_METHODS.researchPauseRun]: (input) => research.pauseRun(input.runId),
+        [WS_METHODS.researchFinishEarlyRun]: (input) => research.finishEarlyRun(input.runId),
+        [WS_METHODS.researchCancelRun]: (input) => research.cancelRun(input.runId),
         [WS_METHODS.researchSaveReport]: (input) => research.saveReport(input),
+        [WS_METHODS.officeSaveBytes]: (input) => officeEdit.saveBytes(input),
+        [WS_METHODS.officeFileHash]: (input) => officeEdit.fileHash(input),
+        [WS_METHODS.officeListRevisions]: (input) => officeEdit.listRevisions(input),
+        [WS_METHODS.officeRestoreRevision]: (input) => officeEdit.restoreRevision(input),
+        [WS_METHODS.officeListRedlines]: (input) => officeEdit.listRedlines(input),
+        [WS_METHODS.officeApplyRedlineAction]: (input) => officeEdit.applyRedlineAction(input),
+        [WS_METHODS.officeEditSelection]: (input) => officeEdit.editSelection(input),
         [WS_METHODS.skillsScanPreview]: (input) => safety.scanPreview(input),
         [WS_METHODS.safetyGetState]: () => safety.getState(),
         [WS_METHODS.safetyClearRecords]: () => safety.clearRecords(),
