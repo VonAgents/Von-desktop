@@ -274,9 +274,9 @@ export function useComposerMenuItems({
         {
           id: "slash:research",
           type: "slash-command",
-          command: "research",
-          label: "/research",
-          description: gt("Research deeply before answering"),
+          command: "deep research",
+          label: "/deep research",
+          description: gt("Exhaustive multi-round, audited web research"),
         },
         ...(sideChatAvailable
           ? ([

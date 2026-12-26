@@ -131,6 +131,20 @@ export function detectComposerTrigger(
       rangeEnd: cursor,
     };
   }
+  // Support the two-word "/deep research" slash trigger when the user is still typing after "/deep ".
+  const deepPrefix = text.slice(0, cursor);
+  const deepMatch = /(?:^|\s)(\/deep\s+[a-z]*)$/i.exec(deepPrefix);
+  if (deepMatch?.[1]) {
+    const start = cursor - deepMatch[1].length;
+    if (!isPathWord(text, start, cursor, wsCheck)) {
+      return {
+        kind: "slash-command",
+        query: deepMatch[1].slice(1),
+        rangeStart: start,
+        rangeEnd: cursor,
+      };
+    }
+  }
   const pullRequestTrigger = detectComposerPullRequestTrigger(token, cursor);
   if (pullRequestTrigger) return pullRequestTrigger;
   if (!token.startsWith("@")) {
@@ -162,7 +176,10 @@ export function isSlashCommand(message: {
   readonly text: string;
   readonly attachments: ReadonlyArray<unknown>;
 }): boolean {
-  return message.attachments.length === 0 && /^\/[\w:-]+(?:\s|$)/u.test(message.text.trim());
+  return (
+    message.attachments.length === 0 &&
+    /^\/(?:deep\s+research|[\w:-]+)(?:\s|$)/iu.test(message.text.trim())
+  );
 }
 
 /** `/clear` as the whole message arms a fresh session instead of sending. */

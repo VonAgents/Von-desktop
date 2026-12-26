@@ -13,7 +13,7 @@ import { PopoverClose } from "../../ui/popover";
 import { ConnectorChipPopover, SlashCommandChipPopover } from "../composer/ComposerDirectiveChips";
 import { ModelMentionChip } from "../model-picker/ModelMentionChip";
 
-const SLASH_COMMAND_PREFIX_PATTERN = /^\/([a-zA-Z0-9:_-]+)(?=\s|$)/;
+const SLASH_COMMAND_PREFIX_PATTERN = /^\/(deep\s+research|[a-zA-Z0-9:_-]+)(?=\s|$)/i;
 const CONNECTOR_MENTION_PATTERN = /(?:^|(?<=\s))(Use ([^:\n]+):)(?=\s|$)/g;
 
 export function hasInlineDirectiveChip(text: string): boolean {

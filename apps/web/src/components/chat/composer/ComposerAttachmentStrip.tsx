@@ -807,7 +807,7 @@ export function ComposerAttachButton({
         >
           <GlobeIcon className="size-3.5" aria-hidden="true" />
           <span className="flex-1">
-            <T>Research</T>
+            <T>Deep research</T>
           </span>
           {researchMode ? (
             <span className="text-3xs font-medium text-primary">

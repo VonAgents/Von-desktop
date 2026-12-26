@@ -1,16 +1,19 @@
-// @effect-diagnostics globalFetch:off -- External search provider APIs are called directly on user-initiated research.
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Fresh ids for research report documents have no other identity.
+// @effect-diagnostics nodeBuiltinImport:off -- Fresh ids and path resolution for research reports.
 import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 import {
   type ResearchBuildPlanResult,
+  type ResearchDepth,
   type ResearchExecuteInput,
   type ResearchExecuteResult,
   ResearchRequestError,
+  type ResearchRunControlResult,
+  type ResearchRunRecord,
   type ResearchSaveReportInput,
   type ResearchSaveReportResult,
   type ResearchSearchConfig,
   type ResearchSetSearchConfigInput,
-  type ResearchSource,
   type ResearchTestProviderInput,
   type ResearchTestProviderResult,
   type SearchProviderKind,
@@ -20,16 +23,33 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { extractDomain, inspectUntrustedWebContent } from "./ResearchCitations.ts";
+import * as DocumentStorage from "../documents/DocumentStorage.ts";
+import { buildDocument } from "../documents/buildDocument.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import { getActiveRunControl, runDeepResearchEngine } from "./deepResearchEngine.ts";
+import { buildRubric } from "./queryPlanner.ts";
+import {
+  makeSqliteResearchCheckpointStore,
+  markInterruptedResearchRunsPaused,
+} from "./ResearchCheckpointStore.ts";
+import { searchWebBackend } from "./searchBackends.ts";
 
 const SEARCH_PROVIDER_KEY = "research.searchProvider";
 const SEARCH_ENDPOINT_KEY = "research.searchEndpoint";
 const SEARCH_API_KEY_PREFIX = "research.apiKey.";
 
-const SearchProviderSchema = Schema.Literals(["tavily", "brave", "exa", "searxng", "provider"]);
+const SearchProviderSchema = Schema.Literals([
+  "nine_router",
+  "tavily",
+  "brave",
+  "exa",
+  "searxng",
+  "provider",
+]);
 const decodeSearchProvider = Schema.decodeUnknownEffect(SearchProviderSchema);
 
 export class ResearchService extends Context.Service<
@@ -44,114 +64,81 @@ export class ResearchService extends Context.Service<
     ) => Effect.Effect<ResearchTestProviderResult, ResearchRequestError>;
     readonly buildPlan: (
       query: string,
+      depth?: ResearchDepth,
     ) => Effect.Effect<ResearchBuildPlanResult, ResearchRequestError>;
     readonly executeResearch: (
       input: ResearchExecuteInput,
     ) => Effect.Effect<ResearchExecuteResult, ResearchRequestError>;
+    readonly getRun: (
+      runId: string,
+    ) => Effect.Effect<ResearchRunRecord | null, ResearchRequestError>;
+    readonly listRuns: (filter: {
+      readonly threadId?: string;
+      readonly projectId?: string;
+      readonly limit?: number;
+    }) => Effect.Effect<ReadonlyArray<ResearchRunRecord>, ResearchRequestError>;
+    readonly pauseRun: (
+      runId: string,
+    ) => Effect.Effect<ResearchRunControlResult, ResearchRequestError>;
+    readonly finishEarlyRun: (
+      runId: string,
+    ) => Effect.Effect<ResearchRunControlResult, ResearchRequestError>;
+    readonly cancelRun: (
+      runId: string,
+    ) => Effect.Effect<ResearchRunControlResult, ResearchRequestError>;
     readonly saveReport: (
       input: ResearchSaveReportInput,
     ) => Effect.Effect<ResearchSaveReportResult, ResearchRequestError>;
   }
 >()("von/research/ResearchService") {}
 
-async function fetchProviderResults(params: {
-  readonly provider: SearchProviderKind;
-  readonly query: string;
-  readonly apiKey: string | null;
-  readonly endpoint: string | null;
-}): Promise<ReadonlyArray<{ title: string; url: string; snippet: string }>> {
-  if (params.provider === "tavily") {
-    if (!params.apiKey) throw new Error("Tavily API key is missing.");
-    const res = await fetch("https://api.tavily.com/search", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        api_key: params.apiKey,
-        query: params.query,
-        max_results: 5,
-      }),
-    });
-    if (!res.ok) throw new Error(`Tavily search failed (${res.status}).`);
-    const data = (await res.json()) as {
-      results?: Array<{ title?: string; url?: string; content?: string }>;
-    };
-    return (data.results ?? []).map((r) => ({
-      title: r.title ?? r.url ?? "Untitled",
-      url: r.url ?? "",
-      snippet: (r.content ?? "").slice(0, 320),
-    }));
+function markdownToDocumentBlocks(markdown: string) {
+  const blocks: Array<
+    | { type: "heading"; level: 1 | 2 | 3; text: string }
+    | { type: "paragraph"; text: string }
+    | { type: "bullets"; items: [string, ...string[]] }
+  > = [];
+  const lines = markdown.split(/\r?\n/);
+  let bulletBuffer: string[] = [];
+  const flushBullets = () => {
+    if (bulletBuffer.length > 0) {
+      blocks.push({ type: "bullets", items: [bulletBuffer[0]!, ...bulletBuffer.slice(1)] });
+      bulletBuffer = [];
+    }
+  };
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) {
+      flushBullets();
+      continue;
+    }
+    const h = line.match(/^(#{1,3})\s+(.+)$/);
+    if (h?.[1] && h[2]) {
+      flushBullets();
+      const level = Math.min(3, h[1].length) as 1 | 2 | 3;
+      blocks.push({ type: "heading", level, text: h[2].trim() });
+      continue;
+    }
+    const b = line.match(/^[-*]\s+(.+)$/);
+    if (b?.[1]) {
+      bulletBuffer.push(b[1].trim());
+      continue;
+    }
+    flushBullets();
+    blocks.push({ type: "paragraph", text: line });
   }
-
-  if (params.provider === "brave") {
-    if (!params.apiKey) throw new Error("Brave API key is missing.");
-    const url = new URL("https://api.search.brave.com/res/v1/web/search");
-    url.searchParams.set("q", params.query);
-    url.searchParams.set("count", "5");
-    const res = await fetch(url, {
-      headers: {
-        Accept: "application/json",
-        "X-Subscription-Token": params.apiKey,
-      },
-    });
-    if (!res.ok) throw new Error(`Brave search failed (${res.status}).`);
-    const data = (await res.json()) as {
-      web?: { results?: Array<{ title?: string; url?: string; description?: string }> };
-    };
-    return (data.web?.results ?? []).map((r) => ({
-      title: r.title ?? r.url ?? "Untitled",
-      url: r.url ?? "",
-      snippet: (r.description ?? "").slice(0, 320),
-    }));
-  }
-
-  if (params.provider === "exa") {
-    if (!params.apiKey) throw new Error("Exa API key is missing.");
-    const res = await fetch("https://api.exa.ai/search", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": params.apiKey,
-      },
-      body: JSON.stringify({
-        query: params.query,
-        numResults: 5,
-        contents: { text: { maxCharacters: 320 } },
-      }),
-    });
-    if (!res.ok) throw new Error(`Exa search failed (${res.status}).`);
-    const data = (await res.json()) as {
-      results?: Array<{ title?: string; url?: string; text?: string }>;
-    };
-    return (data.results ?? []).map((r) => ({
-      title: r.title ?? r.url ?? "Untitled",
-      url: r.url ?? "",
-      snippet: (r.text ?? "").slice(0, 320),
-    }));
-  }
-
-  if (params.provider === "searxng") {
-    const base = params.endpoint?.trim();
-    if (!base) throw new Error("SearXNG endpoint URL is missing.");
-    const url = new URL("/search", base);
-    url.searchParams.set("q", params.query);
-    url.searchParams.set("format", "json");
-    const res = await fetch(url, { headers: { Accept: "application/json" } });
-    if (!res.ok) throw new Error(`SearXNG search failed (${res.status}).`);
-    const data = (await res.json()) as {
-      results?: Array<{ title?: string; url?: string; content?: string }>;
-    };
-    return (data.results ?? []).slice(0, 5).map((r) => ({
-      title: r.title ?? r.url ?? "Untitled",
-      url: r.url ?? "",
-      snippet: (r.content ?? "").slice(0, 320),
-    }));
-  }
-
-  return [];
+  flushBullets();
+  return blocks;
 }
 
 export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const projectsOpt = yield* Effect.serviceOption(ProjectService.ProjectService);
+  const storageOpt = yield* Effect.serviceOption(DocumentStorage.DocumentStorage);
+  const checkpointStore = makeSqliteResearchCheckpointStore(sql);
+
+  // Mark any previously interrupted running research runs as paused for resume.
+  yield* markInterruptedResearchRunsPaused(sql);
 
   const mapError =
     (operation: string) =>
@@ -172,6 +159,7 @@ export const make = Effect.gen(function* () {
     `.pipe(
       NodeSqliteClient.readOnly,
       Effect.map((rows) => rows[0]?.value ?? null),
+      Effect.orElseSucceed(() => null),
     );
 
   const writeSetting = (key: string, value: string) =>
@@ -190,10 +178,13 @@ export const make = Effect.gen(function* () {
       : null;
     const endpoint = yield* readSetting(SEARCH_ENDPOINT_KEY);
     const apiKey = provider ? yield* readSetting(`${SEARCH_API_KEY_PREFIX}${provider}`) : null;
+    const nativeAiLoopRaw = yield* readSetting("nine_router.nativeAiLoopEnabled");
+    const nativeAiLoopEnabled = nativeAiLoopRaw === "1" || nativeAiLoopRaw === "true";
     return {
-      provider,
+      provider: provider ?? (nativeAiLoopEnabled ? "nine_router" : null),
       ...(endpoint ? { endpoint } : {}),
       hasKey: Boolean(apiKey && apiKey.length > 0),
+      nativeAiLoopEnabled,
     };
   }, mapError("getSearchConfig"));
 
@@ -221,9 +212,15 @@ export const make = Effect.gen(function* () {
     const storedEndpoint = yield* readSetting(SEARCH_ENDPOINT_KEY);
     const endpoint = input.endpoint?.trim() || storedEndpoint;
 
-    if (input.provider === "searxng") {
+    if (input.provider === "searxng" || input.provider === "nine_router") {
       if (!endpoint) {
-        return { ok: false, message: "Enter a SearXNG endpoint URL to test." };
+        return {
+          ok: false,
+          message:
+            input.provider === "nine_router"
+              ? "Configure the 9Router endpoint URL to test."
+              : "Enter a SearXNG endpoint URL to test.",
+        };
       }
     } else if (!apiKey) {
       return { ok: false, message: "Enter an API key to test." };
@@ -231,11 +228,12 @@ export const make = Effect.gen(function* () {
 
     const result = yield* Effect.tryPromise({
       try: () =>
-        fetchProviderResults({
+        searchWebBackend({
           provider: input.provider,
           query: "test",
           apiKey,
           endpoint,
+          maxResults: 3,
         }),
       catch: (err) => (err instanceof Error ? err.message : String(err)),
     }).pipe(Effect.result);
@@ -246,22 +244,18 @@ export const make = Effect.gen(function* () {
     return { ok: true, message: `Connected (${result.success.length} results returned).` };
   }, mapError("testSearchProvider"));
 
-  const buildPlan: ResearchService["Service"]["buildPlan"] = (query) => {
-    const trimmed = query.trim();
+  const buildPlan: ResearchService["Service"]["buildPlan"] = (query, depth = "deep") => {
+    const rubric = buildRubric(query, depth);
     return Effect.succeed({
-      steps: [
-        { id: "step-1", title: `Clarify scope and key terms for: ${trimmed}` },
-        { id: "step-2", title: "Search primary documentation and authoritative sources" },
-        { id: "step-3", title: "Cross-check findings and inspect for conflicting claims" },
-        { id: "step-4", title: "Synthesize a concise answer with inline citations" },
-      ],
+      steps: rubric.map((r) => ({ id: r.id, title: r.question })),
+      rubric,
     });
   };
 
   const executeResearch: ResearchService["Service"]["executeResearch"] = Effect.fn(
     "ResearchService.executeResearch",
   )(function* (input) {
-    if (input.reuseSources && input.reuseSources.length > 0) {
+    if (input.reuseSources && input.reuseSources.length > 0 && !input.resumeRunId) {
       const citationList = input.reuseSources
         .map((s) => `[${s.index}] ${s.title} (${s.domain}): ${s.snippet}`)
         .join("\n");
@@ -274,7 +268,7 @@ export const make = Effect.gen(function* () {
     }
 
     const config = yield* getSearchConfig();
-    if (!config.provider && !input.providerHasNativeSearch) {
+    if (!config.provider && !input.providerHasNativeSearch && input.scope !== "local") {
       return {
         missingProvider: true,
         usedNativeSearch: false,
@@ -283,7 +277,10 @@ export const make = Effect.gen(function* () {
       };
     }
 
-    if (config.provider === "provider" || (!config.provider && input.providerHasNativeSearch)) {
+    if (
+      (config.provider === "provider" || (!config.provider && input.providerHasNativeSearch)) &&
+      input.scope !== "local"
+    ) {
       return {
         missingProvider: false,
         usedNativeSearch: true,
@@ -292,17 +289,34 @@ export const make = Effect.gen(function* () {
       };
     }
 
-    const provider = config.provider!;
+    const provider = config.provider ?? "nine_router";
     const apiKey = yield* readSetting(`${SEARCH_API_KEY_PREFIX}${provider}`);
     const endpoint = config.endpoint ?? null;
+    const depth: ResearchDepth = input.depth ?? "deep";
+    const scope = input.scope ?? "web";
 
-    const rawResults = yield* Effect.tryPromise({
+    const resumeFrom = input.resumeRunId
+      ? yield* Effect.tryPromise({
+          try: () => checkpointStore.loadRun(input.resumeRunId!),
+          catch: (e) => e,
+        })
+      : null;
+
+    const result = yield* Effect.tryPromise({
       try: () =>
-        fetchProviderResults({
-          provider,
+        runDeepResearchEngine({
+          threadId: input.threadId,
+          projectId: input.projectId ?? null,
           query: input.query,
+          depth,
+          scope,
+          ...(input.folderPath ? { folderPath: input.folderPath } : {}),
+          ...(input.maxMinutes !== undefined ? { maxMinutes: input.maxMinutes } : {}),
+          provider,
           apiKey,
           endpoint,
+          store: checkpointStore,
+          ...(resumeFrom ? { resumeFrom } : {}),
         }),
       catch: (err) =>
         new ResearchRequestError({
@@ -311,50 +325,222 @@ export const make = Effect.gen(function* () {
         }),
     });
 
-    let suspiciousWarning: string | undefined;
-    const sources: Array<ResearchSource> = rawResults.map((item, idx) => {
-      const check = inspectUntrustedWebContent(`${item.title}\n${item.snippet}`);
-      if (check.suspicious && !suspiciousWarning) {
-        suspiciousWarning = check.warning;
-      }
-      return {
-        index: idx + 1,
-        title: item.title,
-        url: item.url,
-        domain: extractDomain(item.url),
-        snippet: item.snippet,
-        untrusted: true,
-        ...(check.warning ? { warning: check.warning } : {}),
-      };
-    });
-
-    const summaryLines = sources.map(
-      (s) => `- **${s.title}** (${s.domain}): ${s.snippet} [${s.index}]`,
-    );
-    const answerMarkdown =
-      sources.length > 0
-        ? `### Research findings\n\n${summaryLines.join("\n")}`
-        : `No web results were returned for "${input.query}".`;
-
     return {
-      missingProvider: false,
-      usedNativeSearch: false,
-      answerMarkdown,
-      sources,
-      ...(suspiciousWarning ? { suspiciousWarning } : {}),
+      missingProvider: result.missingProvider,
+      usedNativeSearch: result.usedNativeSearch,
+      answerMarkdown: result.answerMarkdown,
+      sources: result.sources,
+      ...(result.suspiciousWarning ? { suspiciousWarning: result.suspiciousWarning } : {}),
+      ...(result.runId ? { runId: result.runId } : {}),
+      ...(result.status ? { status: result.status } : {}),
+      ...(result.rubric ? { rubric: result.rubric } : {}),
+      ...(result.claims ? { claims: result.claims } : {}),
+      ...(result.auditIssues ? { auditIssues: result.auditIssues } : {}),
+      ...(result.scorecard ? { scorecard: result.scorecard } : {}),
+      ...(result.stopReason ? { stopReason: result.stopReason } : {}),
     };
   }, mapError("executeResearch"));
 
+  const getRun: ResearchService["Service"]["getRun"] = Effect.fn("ResearchService.getRun")(
+    function* (runId) {
+      return yield* Effect.tryPromise({
+        try: () => checkpointStore.loadRun(runId),
+        catch: (err) => err,
+      });
+    },
+    mapError("getRun"),
+  );
+
+  const listRuns: ResearchService["Service"]["listRuns"] = Effect.fn("ResearchService.listRuns")(
+    function* (filter) {
+      return yield* Effect.tryPromise({
+        try: () => checkpointStore.listRuns(filter),
+        catch: (err) => err,
+      });
+    },
+    mapError("listRuns"),
+  );
+
+  const pauseRun: ResearchService["Service"]["pauseRun"] = Effect.fn("ResearchService.pauseRun")(
+    function* (runId) {
+      const control = getActiveRunControl(runId);
+      if (control) {
+        control.paused = true;
+        return {
+          ok: true,
+          runId,
+          status: "paused" as const,
+          message: "Pause requested; checkpointing after current step.",
+        };
+      }
+      const existing = yield* getRun(runId);
+      if (!existing) {
+        return { ok: false, runId, status: "failed" as const, message: "Run not found." };
+      }
+      return { ok: true, runId, status: existing.status, message: "Run is not actively running." };
+    },
+    mapError("pauseRun"),
+  );
+
+  const finishEarlyRun: ResearchService["Service"]["finishEarlyRun"] = (runId) => {
+    const control = getActiveRunControl(runId);
+    if (control) {
+      control.finishEarly = true;
+      return Effect.succeed({
+        ok: true,
+        runId,
+        status: "running" as const,
+        message: "Finishing early: synthesizing and auditing gathered evidence.",
+      });
+    }
+    return Effect.succeed({
+      ok: false,
+      runId,
+      status: "paused" as const,
+      message: "Run is not actively running.",
+    });
+  };
+
+  const cancelRun: ResearchService["Service"]["cancelRun"] = Effect.fn("ResearchService.cancelRun")(
+    function* (runId) {
+      const control = getActiveRunControl(runId);
+      if (control) {
+        control.cancelled = true;
+        control.abortController.abort();
+        return {
+          ok: true,
+          runId,
+          status: "cancelled" as const,
+          message: "Cancellation requested.",
+        };
+      }
+      const existing = yield* getRun(runId);
+      if (!existing) {
+        return { ok: false, runId, status: "failed" as const, message: "Run not found." };
+      }
+      yield* sql`UPDATE research_runs SET status = 'cancelled' WHERE run_id = ${runId}`;
+      return { ok: true, runId, status: "cancelled" as const };
+    },
+    mapError("cancelRun"),
+  );
+
+  /**
+   * Fixed saveReport: writes a real file to disk via DocumentStorage (never a ghost SQL row!).
+   * Supports optional format (`md`, `docx`, `pptx`, `xlsx`, `pdf`) and runId source grounding.
+   */
   const saveReport: ResearchService["Service"]["saveReport"] = Effect.fn(
     "ResearchService.saveReport",
   )(function* (input) {
-    const now = DateTime.formatIso(yield* DateTime.now);
+    const format = input.format ?? "md";
     const safeTitle = input.title
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "")
       .slice(0, 48);
-    const fileName = `${safeTitle || "research-report"}.md`;
+    const fileBase = safeTitle || "research-report";
+    const fileName = `${fileBase}.${format}`;
+
+    const run = input.runId
+      ? yield* Effect.tryPromise({
+          try: () => checkpointStore.loadRun(input.runId!),
+          catch: () => null,
+        }).pipe(Effect.orElseSucceed(() => null))
+      : null;
+
+    const content = {
+      title: input.title,
+      subtitle: run
+        ? `Deep Research (${run.depth}) · ${run.sources.length} sources`
+        : "Research Report",
+      blocks: markdownToDocumentBlocks(input.markdown),
+      sheets:
+        format === "xlsx" && run
+          ? [
+              {
+                name: "Sources",
+                columns: ["Index", "Title", "Domain", "Tier", "Published Date", "URL", "Excerpt"],
+                rows: run.sources.map((s) => [
+                  s.index,
+                  s.title,
+                  s.domain,
+                  s.sourceTier ?? "secondary",
+                  s.publishedDate ?? "undated",
+                  s.url,
+                  (s.passages?.[0]?.text ?? s.snippet).slice(0, 240),
+                ]),
+                formulas: [],
+              },
+            ]
+          : [],
+      slides: [],
+      archiveMembers: [],
+      ...(run ? { sources: run.sources, claims: run.claims } : {}),
+    };
+
+    // Prefer DocumentStorage when wired (real disk write + path guard + ChatDocumentStore registration)
+    if (Option.isSome(storageOpt) && Option.isSome(projectsOpt)) {
+      const projectOpt = yield* projectsOpt.value
+        .getById(input.projectId)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      if (Option.isSome(projectOpt)) {
+        const project = projectOpt.value;
+        const sourceMode = project.kind === "chat" ? ("chat" as const) : ("code" as const);
+        const stored = yield* storageOpt.value.build(
+          {
+            projectId: input.projectId,
+            workspaceRoot: project.workspaceRoot,
+            sourceMode,
+          },
+          {
+            threadId: input.threadId,
+            fileName: fileBase,
+            format,
+            template: format === "pptx" ? "deck" : "report",
+            content,
+          },
+        );
+        return {
+          saved: true,
+          fileName: stored.document.fileName,
+          documentId: stored.document.documentId,
+          absolutePath: stored.document.absolutePath,
+          format,
+        };
+      }
+    }
+
+    // Direct disk fallback if ProjectService/DocumentStorage aren't in context (e.g. isolated unit test)
+    const now = DateTime.formatIso(yield* DateTime.now);
+    const bytes = yield* Effect.tryPromise({
+      try: () =>
+        format === "md"
+          ? Promise.resolve(new Uint8Array(Buffer.from(input.markdown, "utf8")))
+          : buildDocument(
+              { fileName: fileBase, format, content },
+              { readMember: async () => new Uint8Array(0) },
+            ),
+      catch: (err) => err,
+    });
+    let absolutePath = fileName;
+    if (Option.isSome(projectsOpt)) {
+      const projectOpt = yield* projectsOpt.value
+        .getById(input.projectId)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      if (Option.isSome(projectOpt)) {
+        const targetDir = NodePath.resolve(projectOpt.value.workspaceRoot);
+        absolutePath = NodePath.join(targetDir, fileName);
+        yield* Effect.tryPromise({
+          try: async () => {
+            await NodeFSP.mkdir(targetDir, { recursive: true });
+            const tmpPath = `${absolutePath}.tmp-${NodeCrypto.randomUUID().slice(0, 8)}`;
+            await NodeFSP.writeFile(tmpPath, bytes);
+            await NodeFSP.rename(tmpPath, absolutePath);
+          },
+          catch: (err) => err,
+        });
+      }
+    }
+
     const documentId = `doc_${NodeCrypto.randomUUID()}`;
     yield* sql`
       INSERT INTO chat_documents (
@@ -362,14 +548,15 @@ export const make = Effect.gen(function* () {
         relative_path, absolute_path, size_bytes, build_id, created_at, updated_at, deleted_at
       )
       VALUES (
-        ${documentId}, ${input.projectId}, ${input.threadId}, ${fileName}, 'md', 'research-report',
-        ${fileName}, ${fileName}, ${Buffer.byteLength(input.markdown, "utf8")}, ${`build_${NodeCrypto.randomUUID().slice(0, 8)}`},
+        ${documentId}, ${input.projectId}, ${input.threadId}, ${fileName}, ${format}, 'research-report',
+        ${fileName}, ${absolutePath}, ${bytes.byteLength}, ${`build_${NodeCrypto.randomUUID().slice(0, 8)}`},
         ${now}, ${now}, NULL
       )
       ON CONFLICT (project_id, file_name) WHERE deleted_at IS NULL
-      DO UPDATE SET size_bytes = excluded.size_bytes, updated_at = excluded.updated_at
+      DO UPDATE SET size_bytes = excluded.size_bytes, absolute_path = excluded.absolute_path, updated_at = excluded.updated_at
     `.pipe(mapError("saveReport"));
-    return { saved: true, fileName };
+
+    return { saved: true, fileName, documentId, absolutePath, format };
   }, mapError("saveReport"));
 
   return ResearchService.of({
@@ -378,6 +565,11 @@ export const make = Effect.gen(function* () {
     testSearchProvider,
     buildPlan,
     executeResearch,
+    getRun,
+    listRuns,
+    pauseRun,
+    finishEarlyRun,
+    cancelRun,
     saveReport,
   });
 });

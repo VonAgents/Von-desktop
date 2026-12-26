@@ -18,7 +18,14 @@ import {
 } from "../utils/keybindings";
 
 export type ComposerTriggerKind = "path" | "pull-request" | "slash-command";
-export type ComposerSlashCommand = "model" | "side" | "btw" | "clear" | "plan" | "research";
+export type ComposerSlashCommand =
+  | "model"
+  | "side"
+  | "btw"
+  | "clear"
+  | "plan"
+  | "research"
+  | "deep research";
 
 const PLAN_SLASH_COMMAND_PATTERN = /(?:^|\s)\/plan(?=\s|$)/i;
 
@@ -279,6 +286,20 @@ export function detectComposerTrigger(text: string, cursorInput: number): Compos
       rangeStart: tokenStart,
       rangeEnd: cursor,
     };
+  }
+  // Support the two-word "/deep research" slash trigger when typing after "/deep ".
+  const deepPrefix = text.slice(0, cursor);
+  const deepMatch = /(?:^|\s)(\/deep\s+[a-z]*)$/i.exec(deepPrefix);
+  if (deepMatch?.[1]) {
+    const start = cursor - deepMatch[1].length;
+    if (!isPathWord(text, start, cursor, isWhitespace)) {
+      return {
+        kind: "slash-command",
+        query: deepMatch[1].slice(1),
+        rangeStart: start,
+        rangeEnd: cursor,
+      };
+    }
   }
   const pullRequestTrigger = detectComposerPullRequestTrigger(token, cursor);
   if (pullRequestTrigger) return pullRequestTrigger;

@@ -23,6 +23,15 @@ const SEARCH_PROVIDERS: ReadonlyArray<{
   readonly needsEndpoint?: boolean;
 }> = [
   {
+    id: "nine_router",
+    label: msg("Built-in router (9Router)"),
+    description: msg(
+      "Uses managed 9Router /v1/search and /v1/web/fetch (no extra API key needed).",
+    ),
+    needsKey: false,
+    needsEndpoint: true,
+  },
+  {
     id: "tavily",
     label: msg("Tavily"),
     description: msg("AI-optimized search returning clean snippets and page content."),

@@ -1186,16 +1186,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [_isComposerFooterCompact, setIsComposerFooterCompact] = useState(false);
   const [isComposerPrimaryActionsCompact, setIsComposerPrimaryActionsCompact] = useState(false);
   const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
-  const isResearchMode = /^\/research(?:\s+|$)/i.test(prompt);
+  const isResearchMode = /^\/(?:deep\s+research|research)(?:\s+|$)/i.test(prompt);
   const toggleResearchMode = () => {
     const currentPrompt = promptRef.current;
-    const match = currentPrompt.match(/^\/research(?:\s+|$)/i);
+    const match = currentPrompt.match(/^\/(?:deep\s+research|research)(?:\s+|$)/i);
     if (match) {
       applyPromptReplacementStable(0, match[0].length, "", {
         expectedText: match[0],
       });
     } else {
-      applyPromptReplacementStable(0, 0, "/research ");
+      applyPromptReplacementStable(0, 0, "/deep research ");
     }
   };
   const isMobileViewport = useMediaQuery("max-sm");

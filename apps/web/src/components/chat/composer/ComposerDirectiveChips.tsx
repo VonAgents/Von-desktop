@@ -29,6 +29,7 @@ export function SlashCommandIcon(props: { name: string; className?: string }) {
     case "plan":
       return <ListTodoIcon aria-hidden="true" className={props.className} />;
     case "research":
+    case "deep research":
       return <GlobeIcon aria-hidden="true" className={props.className} />;
     default:
       return <TerminalIcon aria-hidden="true" className={props.className} />;

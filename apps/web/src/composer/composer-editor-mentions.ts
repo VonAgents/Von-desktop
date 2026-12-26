@@ -112,7 +112,7 @@ function collectSlashCommandTokens(
   text: string,
   taken: ReadonlyArray<{ start: number; end: number }>,
 ) {
-  const match = /^\/([a-zA-Z0-9:_-]+)(?=\s)/.exec(text);
+  const match = /^\/(deep\s+research|[a-zA-Z0-9:_-]+)(?=\s)/i.exec(text);
   if (!match) return [];
   const command = match[1]!;
   const start = 0;
