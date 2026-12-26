@@ -4,6 +4,7 @@ import ExcelJS from "exceljs";
 import type { DocumentBlock, DocumentContent, SpreadsheetSheet } from "@von/contracts";
 
 import { renderChartPng, renderDiagramPng } from "./charts.ts";
+import { verifySpreadsheet } from "./spreadsheetVerify.ts";
 
 /** Workbooks: sheets with real formulas, styled headers and sized columns; blocks land on extra sheets. */
 
@@ -17,7 +18,16 @@ const IMAGE_HEIGHT = 370;
 const cellText = (value: string | number | null): string | number | null =>
   typeof value === "number" ? value : value;
 
-const addSheet = (workbook: ExcelJS.Workbook, sheet: SpreadsheetSheet): void => {
+const resolveExcelBrand = (hex: string | undefined): string => {
+  const clean = (hex ?? "").replace(/^#/, "").trim();
+  return /^[0-9a-fA-F]{6}$/.test(clean) ? `FF${clean.toUpperCase()}` : BRAND;
+};
+
+const addSheet = (
+  workbook: ExcelJS.Workbook,
+  sheet: SpreadsheetSheet,
+  brandArgb: string = BRAND,
+): void => {
   const worksheet = workbook.addWorksheet(sheet.name);
   worksheet.columns = sheet.columns.map((column, index) => {
     const widest = Math.max(
@@ -48,7 +58,7 @@ const addSheet = (workbook: ExcelJS.Workbook, sheet: SpreadsheetSheet): void => 
   });
   const header = worksheet.getRow(1);
   header.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 11 };
-  header.fill = { type: "pattern", pattern: "solid", fgColor: { argb: BRAND } };
+  header.fill = { type: "pattern", pattern: "solid", fgColor: { argb: brandArgb } };
   header.alignment = { vertical: "middle", horizontal: "left" };
   header.height = 20;
   if (sheet.rows.length > 0) {
@@ -81,12 +91,34 @@ export const buildXlsx = async (content: DocumentContent): Promise<Uint8Array> =
   // @effect-diagnostics-next-line globalDate:off
   workbook.created = new Date();
 
+  const brandArgb = resolveExcelBrand(content.brandTemplate?.primaryColor);
   const usableSheets =
     content.sheets.length > 0
       ? content.sheets
       : [{ name: "Sheet1", columns: ["Item"], rows: [[content.title]], formulas: [] }];
   for (const sheet of usableSheets) {
-    addSheet(workbook, sheet);
+    addSheet(workbook, sheet, brandArgb);
+  }
+  // Automatically add a Sources sheet when research sources are attached and not already present
+  if (content.sources && content.sources.length > 0 && !workbook.getWorksheet("Sources")) {
+    addSheet(
+      workbook,
+      {
+        name: "Sources",
+        columns: ["Index", "Title", "Domain", "Tier", "Published Date", "URL", "Key Excerpt"],
+        rows: content.sources.map((s) => [
+          s.index,
+          s.title,
+          s.domain,
+          s.sourceTier ?? "secondary",
+          s.publishedDate ?? "undated",
+          s.url,
+          (s.passages?.[0]?.text ?? s.snippet).slice(0, 240),
+        ]),
+        formulas: [],
+      },
+      brandArgb,
+    );
   }
 
   const blocks = content.blocks;
@@ -144,6 +176,7 @@ export const buildXlsx = async (content: DocumentContent): Promise<Uint8Array> =
       imageRow += Math.ceil(IMAGE_HEIGHT / 20) + 2;
     }
   }
-  const buffer = await workbook.xlsx.writeBuffer();
-  return new Uint8Array(buffer);
+  const raw = new Uint8Array(await workbook.xlsx.writeBuffer());
+  const verified = await verifySpreadsheet(raw, { writeCachedValues: true });
+  return verified.cachedBytes;
 };

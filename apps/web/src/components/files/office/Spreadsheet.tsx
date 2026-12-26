@@ -1,3 +1,4 @@
+import type { SpreadsheetCellChange, SpreadsheetFormulaIssue } from "@von/contracts";
 import * as Schema from "effect/Schema";
 import { observeResize } from "~/lib/observeResize";
 import { msg, useGT } from "gt-react";
@@ -52,10 +53,24 @@ export default function Spreadsheet(props: {
   view: WorkbookView;
   onDetails: (text: string) => void;
   onError: (cause: unknown) => void;
+  highlights?: ReadonlyArray<SpreadsheetCellChange>;
+  formulaIssues?: ReadonlyArray<SpreadsheetFormulaIssue>;
+  onClearHighlights?: () => void;
+  targetSheet?: string;
+  targetCell?: CellAddr;
 }) {
-  const { onError, bytes: source, onDetails, view } = props;
+  const {
+    onError,
+    bytes: source,
+    onDetails,
+    view,
+    highlights,
+    formulaIssues,
+    onClearHighlights,
+  } = props;
   const gt = useGT();
   const [preview, setPreview] = useState<{ opened: Opened; error?: string }>();
+  const [highlightsDismissed, setHighlightsDismissed] = useState(false);
   const picking = useRef<AbortController | null>(null);
   // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- Open the workbook worker and cancel workbook and sheet requests when the source changes or unmounts.
   useEffect(() => {
@@ -111,14 +126,54 @@ export default function Spreadsheet(props: {
   };
   if (!preview) return <FileSurfaceLoading />;
   const { opened, error } = preview;
+  const activeSheetName = opened.tabs.find((t) => t.index === opened.layout.info.activeSheet)?.name;
+  const visibleHighlights =
+    !highlightsDismissed && highlights
+      ? highlights.filter((h) => !activeSheetName || h.sheet === activeSheetName)
+      : [];
+  const visibleIssues = formulaIssues
+    ? formulaIssues.filter((i) => !activeSheetName || i.sheet === activeSheetName)
+    : [];
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {error ? <FileSurfaceNotice>{error}</FileSurfaceNotice> : null}
+      {visibleHighlights.length > 0 || visibleIssues.length > 0 ? (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/30 px-3 py-1.5 text-2xs">
+          <div className="flex flex-wrap items-center gap-2">
+            {visibleHighlights.length > 0 ? (
+              <span className="rounded bg-primary/10 px-1.5 py-0.5 font-medium text-primary">
+                {gt("{count} changed cells", { count: visibleHighlights.length })}
+                {visibleHighlights[0]
+                  ? ` · ${visibleHighlights[0].cell}: ${String(visibleHighlights[0].before ?? "")} → ${String(visibleHighlights[0].after ?? "")}`
+                  : ""}
+              </span>
+            ) : null}
+            {visibleIssues.length > 0 ? (
+              <span className="rounded bg-warning/15 px-1.5 py-0.5 font-medium text-warning">
+                {gt("{count} formula issues", { count: visibleIssues.length })}
+                {visibleIssues[0] ? ` · ${visibleIssues[0].cell}: ${visibleIssues[0].code}` : ""}
+              </span>
+            ) : null}
+          </div>
+          {visibleHighlights.length > 0 ? (
+            <button
+              type="button"
+              className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+              onClick={() => {
+                setHighlightsDismissed(true);
+                onClearHighlights?.();
+              }}
+            >
+              {gt("Clear highlights")}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <SpreadsheetGrid
         key={opened.layout.info.activeSheet}
         engine={opened.engine}
         layout={opened.layout}
-        initialCell={opened.target}
+        initialCell={opened.target ?? props.targetCell}
         onNavigate={(name, cell) => {
           const tab = opened.tabs.find((tab) => tab.name.toLowerCase() === name.toLowerCase());
           if (tab) show(tab.index, cell);
