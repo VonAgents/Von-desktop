@@ -122,8 +122,8 @@ export function speechModelDownloadPercent(downloaded: number, size: number) {
   return Math.min(99, Math.floor((downloaded * 100) / size));
 }
 
-/** Built-in lightweight speech model used across desktop and server (45.9 MB, fast on CPU). */
-export const BUILTIN_SPEECH_MODEL_ID = "handy-computer/whisper-tiny.en-gguf";
+/** Built-in default English streaming speech model used across desktop and server (~697 MB). */
+export const BUILTIN_SPEECH_MODEL_ID = "handy-computer/parakeet-unified-en-0.6b-gguf";
 
 /**
  * The model first-run setup offers: prefers the built-in lightweight model, else the selected

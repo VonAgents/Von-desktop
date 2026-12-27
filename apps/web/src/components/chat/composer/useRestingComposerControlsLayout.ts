@@ -61,6 +61,7 @@ export function useRestingComposerControlsLayout(
           ),
         ],
         measure,
+        { flush: false },
       );
       measure();
     };

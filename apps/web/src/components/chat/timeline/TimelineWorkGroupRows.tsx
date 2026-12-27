@@ -3,7 +3,6 @@ import { WorkLogList, WorkLogRow } from "./WorkLog";
 import type { WorktreeSetupSnapshot } from "@von/contracts";
 import { type ToolActivityIcon } from "@von/contracts";
 import {
-  liveThoughtLine,
   resolveViewedImageAsset,
   workEntriesViewedImagePaths,
 } from "@von/client-runtime/work-log/presentation";
@@ -11,6 +10,7 @@ import { resolveWorkGroupScrollAnchor } from "@von/client-runtime/work-log/scrol
 import { useAssetUrls } from "~/assets/assetUrls";
 import { toServerClock } from "@von/client-runtime/clock";
 import { observeResize } from "~/lib/observeResize";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeVisibleAnimation } from "../../../lib/visibleAnimation";
 import { T, useGT, useMessages } from "gt-react";
 import { memo, use, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -30,8 +30,6 @@ import {
 import { Popover, PopoverPopup, PopoverTrigger } from "../../ui/popover";
 import { Spinner } from "../../ui/spinner";
 import { WorktreeSetupCard } from "../cards/WorktreeSetupCard";
-import { buildWorkGroupSummaryContext, useAiWorkGroupTitle } from "./useAiWorkGroupTitle";
-import { deriveSmartWorkTitle } from "./workGroupTitle";
 import { cn } from "~/lib/utils";
 import { type TimestampFormat } from "@von/contracts/settings";
 import {
@@ -44,18 +42,7 @@ import {
 } from "./timelineRowContext";
 import { ProviderStartingIcon } from "../model-picker/ProviderStartingIcon";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
-import {
-  OcActivityLabel,
-  OcDrum,
-  OcFold,
-  OcIconTile,
-  OcNestedRail,
-  OcOdometer,
-  OcShimmer,
-  OcTriangle,
-  OC_TIMING,
-  useStatusSteady,
-} from "../opencode";
+import { OcFold, OcIconTile, OcNestedRail, OcShimmer, OcTriangle, OC_TIMING } from "../opencode";
 import {
   failedToolIconClassName,
   toolIconAcceptsTint,
@@ -69,11 +56,7 @@ import {
   ReasoningTraceContent,
   SimpleWorkEntryRow,
 } from "./TimelineWorkEntryRow";
-import {
-  sliceThoughtPreviewSource,
-  toolGroupSummaryIconName,
-  workEntryIconName,
-} from "./TimelineWorkEntryRow.logic";
+import { toolGroupSummaryIconName, workEntryIconName } from "./TimelineWorkEntryRow.logic";
 import { formatWorkingTimerNow } from "./TimelineWorkGroupRows.logic";
 
 export const WorkGroupSection = memo(function WorkGroupSection({
@@ -149,7 +132,7 @@ function WorkingTimer({ createdAt }: { createdAt: string }) {
     formatWorkingTimerNow(createdAt, activeThreadEnvironmentId),
   );
 
-  // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- advances the rolling elapsed timer on exact 1s boundaries so OcOdometer animates each tick
+  // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- advances the elapsed timer on exact 1s boundaries
   useEffect(() => {
     const startedAtMs = Date.parse(createdAt);
     const update = () => {
@@ -176,14 +159,7 @@ function WorkingTimer({ createdAt }: { createdAt: string }) {
     };
   }, [createdAt, activeThreadEnvironmentId]);
 
-  return (
-    <OcOdometer
-      slotKey={`working-timer:${createdAt}`}
-      value={label}
-      animate
-      className="oc-time-text"
-    />
-  );
+  return <span className="oc-time-text oc-text-faint tabular-nums">{label}</span>;
 }
 
 const compactWorkEntryHeight = 24;
@@ -234,6 +210,7 @@ function useWorkGroupViewedImages(
 }
 
 const LIVE_WORK_GROUP_EDGE_PX = 32;
+const NESTED_VIRTUALIZE_THRESHOLD = 40;
 
 function ExpandedWorkGroupEntries({
   anchorKey,
@@ -260,6 +237,173 @@ function ExpandedWorkGroupEntries({
     ? anchorKey.slice(0, -":details".length)
     : anchorKey;
   const isClosing = closingWorkGroupIds?.has(groupId) === true;
+  const viewedImages = useWorkGroupViewedImages(groupedEntries);
+  const groupView = {
+    state: viewState,
+    viewedImages,
+    live,
+    onToggleEntry: (collapsed: boolean, entryId: string) =>
+      onToggleWorkEntry(disclosureAnchorKey, collapsed, entryId),
+    onContentReady: (entryId: string) => onWorkEntryContentReady?.(disclosureAnchorKey, entryId),
+  };
+  return (
+    <WorkGroupViewCtx value={groupView}>
+      <OcFold open={!isClosing}>
+        <OcNestedRail
+          topGap={6}
+          onCollapse={() => onToggleWorkEntry(disclosureAnchorKey, true, groupId)}
+        >
+          <WorkLogList>
+            {entries.length <= NESTED_VIRTUALIZE_THRESHOLD ? (
+              <PlainWorkGroupEntries
+                anchorKey={anchorKey}
+                entries={entries}
+                live={live}
+                workspaceRoot={workspaceRoot}
+              />
+            ) : (
+              <VirtualizedWorkGroupEntries
+                anchorKey={anchorKey}
+                entries={entries}
+                live={live}
+                workspaceRoot={workspaceRoot}
+              />
+            )}
+          </WorkLogList>
+        </OcNestedRail>
+      </OcFold>
+    </WorkGroupViewCtx>
+  );
+}
+
+function PlainWorkGroupEntries({
+  anchorKey,
+  entries,
+  live,
+  workspaceRoot,
+}: {
+  anchorKey: string;
+  entries: TimelineWorkEntry[];
+  live: boolean;
+  workspaceRoot: string | undefined;
+}) {
+  const { workGroupViewState: viewState } = use(TimelineRowCtx);
+  const gt = useGT();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const atLiveEdgeRef = useRef(true);
+  const prevLiveLenRef = useRef(entries.length);
+  const saveTimerRef = useRef<number | null>(null);
+
+  const savePosition = () => {
+    const element = scrollRef.current;
+    if (!element) return;
+    const rows = Array.from(element.querySelectorAll<HTMLElement>("[data-work-entry-id]"));
+    if (rows.length === 0) return;
+    const viewportTop = element.getBoundingClientRect().top;
+    let anchorRow: HTMLElement | undefined;
+    let anchorTop = viewportTop;
+    for (const row of rows) {
+      const top = row.getBoundingClientRect().top;
+      if (top <= viewportTop + 1) {
+        anchorRow = row;
+        anchorTop = top;
+      } else {
+        break;
+      }
+    }
+    anchorRow ??= rows[0];
+    if (!anchorRow) return;
+    const entryId = anchorRow.dataset.workEntryId;
+    if (!entryId) return;
+    anchorTop = anchorRow.getBoundingClientRect().top;
+    viewState.scrollPositions.set(anchorKey, {
+      entryId,
+      offset: Math.max(0, viewportTop - anchorTop),
+    });
+  };
+
+  // Restore a remembered intra-group scroll anchor once on mount for settled groups.
+  // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- restores the DOM scroll offset of a settled group on mount
+  useLayoutEffect(() => {
+    const element = scrollRef.current;
+    if (!element || live) return;
+    const anchor = viewState.scrollPositions.get(anchorKey);
+    if (!anchor) return;
+    const row = Array.from(element.querySelectorAll<HTMLElement>("[data-work-entry-id]")).find(
+      (candidate) => candidate.dataset.workEntryId === anchor.entryId,
+    );
+    if (!row) return;
+    const rowTop =
+      row.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop;
+    element.scrollTop = Math.max(0, rowTop - anchor.offset);
+  }, [anchorKey, live, viewState.scrollPositions]);
+
+  // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- pins a live group to the bottom as new entries append
+  useLayoutEffect(() => {
+    const element = scrollRef.current;
+    if (!element) return;
+    if (!live) {
+      prevLiveLenRef.current = entries.length;
+      return;
+    }
+    const grew = entries.length > prevLiveLenRef.current;
+    prevLiveLenRef.current = entries.length;
+    if (grew) atLiveEdgeRef.current = true;
+    if (atLiveEdgeRef.current) element.scrollTop = element.scrollHeight;
+  }, [live, entries.length]);
+
+  // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- clears a pending scroll-position save timer on unmount
+  useEffect(
+    () => () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+    },
+    [],
+  );
+
+  const handleScroll = () => {
+    const element = scrollRef.current;
+    if (!element) return;
+    atLiveEdgeRef.current =
+      element.scrollHeight - element.clientHeight - element.scrollTop <= LIVE_WORK_GROUP_EDGE_PX;
+    if (saveTimerRef.current !== null) return;
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      savePosition();
+    }, 100);
+  };
+
+  return (
+    <div
+      ref={scrollRef}
+      role="region"
+      aria-label={gt("Tool calls")}
+      tabIndex={0}
+      data-tool-group-scroll=""
+      onScroll={handleScroll}
+      className="oc-work-scroll max-h-[min(18rem,50dvh)] scroll-py-6 overflow-x-hidden overflow-y-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+    >
+      {entries.map((entry) => (
+        <SimpleWorkEntryRow key={entry.id} workEntry={entry} workspaceRoot={workspaceRoot} />
+      ))}
+    </div>
+  );
+}
+
+function VirtualizedWorkGroupEntries({
+  anchorKey,
+  entries,
+  live,
+  workspaceRoot,
+}: {
+  anchorKey: string;
+  entries: TimelineWorkEntry[];
+  live: boolean;
+  workspaceRoot: string | undefined;
+}) {
+  const { workGroupViewState: viewState } = use(TimelineRowCtx);
   const gt = useGT();
   const [initialScrollIndex] = useState(() =>
     live && entries.length > 0
@@ -272,7 +416,6 @@ function ExpandedWorkGroupEntries({
   const listRef = useRef<LegendListRef>(null);
   const atLiveEdgeRef = useRef(true);
   const prevLiveLenRef = useRef(entries.length);
-  const scrollRafRef = useRef<number | null>(null);
   const [expandedContentHeight, setExpandedContentHeight] = useState(0);
   const [fades, setFades] = useState({ top: false, bottom: false, viewportHeight: 0 });
   const [appendState, setAppendState] = useState({ entries, follow: live });
@@ -288,16 +431,7 @@ function ExpandedWorkGroupEntries({
     });
   }
 
-  const viewedImages = useWorkGroupViewedImages(groupedEntries);
-  const groupView = {
-    state: viewState,
-    viewedImages,
-    live,
-    onToggleEntry: (collapsed: boolean, entryId: string) =>
-      onToggleWorkEntry(disclosureAnchorKey, collapsed, entryId),
-    onContentReady: (entryId: string) => onWorkEntryContentReady?.(disclosureAnchorKey, entryId),
-  };
-  const updateScrollFades = () => {
+  const updateScrollFades = useStableCallback(() => {
     const element = listRef.current?.getScrollableNode();
     if (!element) return;
     const distanceFromEnd = element.scrollHeight - element.clientHeight - element.scrollTop;
@@ -311,7 +445,7 @@ function ExpandedWorkGroupEntries({
         ? previous
         : { top, bottom, viewportHeight },
     );
-  };
+  });
 
   const handleScroll = () => {
     const element = listRef.current?.getScrollableNode();
@@ -357,74 +491,20 @@ function ExpandedWorkGroupEntries({
     if (live && grew) atLiveEdgeRef.current = true;
   }, [live, entries.length]);
 
-  // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- observes the list scroller and its content with ResizeObserver to update scroll fades and smoothly glide live output to the bottom without fighting LegendList
+  // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- observes the list scroller and its content with ResizeObserver to update scroll fades and pin live output to the bottom
   useLayoutEffect(() => {
     const element = listRef.current?.getScrollableNode();
     if (!element) return;
-    const cancelGlide = () => {
-      if (scrollRafRef.current !== null) {
-        cancelAnimationFrame(scrollRafRef.current);
-        scrollRafRef.current = null;
-      }
-    };
-    const startGlide = () => {
-      if (!live || !atLiveEdgeRef.current) return;
-      const target = Math.max(0, element.scrollHeight - element.clientHeight);
-      if (Math.abs(target - element.scrollTop) <= 0.75 || scrollRafRef.current !== null) return;
-      let last = performance.now();
-      let lastWritten = Math.round(element.scrollTop);
-      const glide = (now: number) => {
-        if (!atLiveEdgeRef.current) {
-          scrollRafRef.current = null;
-          return;
-        }
-        const dt = Math.min(0.05, Math.max(0.004, (now - last) / 1000));
-        last = now;
-        const goal = Math.max(0, element.scrollHeight - element.clientHeight);
-        const gap = goal - element.scrollTop;
-        if (Math.abs(gap) <= 0.75) {
-          element.scrollTop = goal;
-          scrollRafRef.current = null;
-          return;
-        }
-        const next = Math.round(element.scrollTop + gap * (1 - Math.exp(-dt / 0.085)));
-        if (next !== lastWritten) {
-          element.scrollTop = next;
-          lastWritten = next;
-        } else {
-          // Sub-pixel tail: step at least 1px toward goal so the glide settles deterministically.
-          const step = element.scrollTop + Math.sign(gap);
-          element.scrollTop = step;
-          lastWritten = Math.round(step);
-        }
-        scrollRafRef.current = requestAnimationFrame(glide);
-      };
-      scrollRafRef.current = requestAnimationFrame(glide);
-    };
     const sync = () => {
-      startGlide();
+      if (live && atLiveEdgeRef.current) {
+        const target = Math.max(0, element.scrollHeight - element.clientHeight);
+        if (Math.abs(target - element.scrollTop) > 0.5) element.scrollTop = target;
+      }
       updateScrollFades();
-    };
-    const onUserInterrupt = () => {
-      cancelGlide();
     };
     sync();
     const content = element.firstElementChild;
-    const stopResize = observeResize(content ? [element, content] : element, sync);
-    if (!live) {
-      return () => {
-        cancelGlide();
-        stopResize();
-      };
-    }
-    element.addEventListener("wheel", onUserInterrupt, { passive: true });
-    element.addEventListener("touchstart", onUserInterrupt, { passive: true });
-    return () => {
-      cancelGlide();
-      element.removeEventListener("wheel", onUserInterrupt);
-      element.removeEventListener("touchstart", onUserInterrupt);
-      stopResize();
-    };
+    return observeResize(content ? [element, content] : element, sync, { flush: false });
   }, [live, updateScrollFades]);
 
   const renderEntry = ({ item }: { item: TimelineWorkEntry }) => (
@@ -451,56 +531,41 @@ function ExpandedWorkGroupEntries({
   }, [updateExpandedContentHeight]);
 
   return (
-    <WorkGroupViewCtx value={groupView}>
-      <OcFold open={!isClosing}>
-        <OcNestedRail
-          topGap={6}
-          onCollapse={() => onToggleWorkEntry(disclosureAnchorKey, true, groupId)}
-        >
-          <WorkLogList>
-            <LegendList
-              ref={listRef}
-              data={entries}
-              extraData={workspaceRoot}
-              keyExtractor={workEntryKey}
-              renderItem={renderEntry}
-              estimatedItemSize={compactWorkEntryHeight}
-              drawDistance={240}
-              recycleItems
-              {...(initialScrollIndex ? { initialScrollIndex } : {})}
-              maintainScrollAtEnd={
-                live
-                  ? false
-                  : appendState.follow
-                    ? { animated: false, on: { dataChange: true } }
-                    : false
-              }
-              maintainScrollAtEndThreshold={1 / Math.max(1, fades.viewportHeight)}
-              // Measure the restored row even when an intra-row offset puts its
-              // estimated bounds outside the list's small bootstrap render window.
-              {...(restoringPosition && initialScrollIndex
-                ? { alwaysRender: { indices: [initialScrollIndex.index] } }
-                : {})}
-              maintainVisibleContentPosition
-              onLoad={handleLoad}
-              onScroll={handleScroll}
-              onLayout={updateScrollFades}
-              onItemSizeChanged={updateExpandedContentHeight}
-              tabIndex={0}
-              role="region"
-              aria-label={gt("Tool calls")}
-              data-tool-group-scroll
-              style={{ maxHeight: `calc(min(18rem, 50dvh) + ${expandedContentHeight}px)` }}
-              className={cn(
-                "oc-work-scroll scroll-py-6 overflow-x-hidden rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
-                (fades.top || fades.bottom) && "scrollbar-gutter-stable",
-                getVirtualizedScrollFadeClassName(fades),
-              )}
-            />
-          </WorkLogList>
-        </OcNestedRail>
-      </OcFold>
-    </WorkGroupViewCtx>
+    <LegendList
+      ref={listRef}
+      data={entries}
+      extraData={workspaceRoot}
+      keyExtractor={workEntryKey}
+      renderItem={renderEntry}
+      estimatedItemSize={compactWorkEntryHeight}
+      drawDistance={240}
+      recycleItems
+      {...(initialScrollIndex ? { initialScrollIndex } : {})}
+      maintainScrollAtEnd={
+        live ? false : appendState.follow ? { animated: false, on: { dataChange: true } } : false
+      }
+      maintainScrollAtEndThreshold={1 / Math.max(1, fades.viewportHeight)}
+      // Measure the restored row even when an intra-row offset puts its
+      // estimated bounds outside the list's small bootstrap render window.
+      {...(restoringPosition && initialScrollIndex
+        ? { alwaysRender: { indices: [initialScrollIndex.index] } }
+        : {})}
+      maintainVisibleContentPosition
+      onLoad={handleLoad}
+      onScroll={handleScroll}
+      onLayout={updateScrollFades}
+      onItemSizeChanged={updateExpandedContentHeight}
+      tabIndex={0}
+      role="region"
+      aria-label={gt("Tool calls")}
+      data-tool-group-scroll=""
+      style={{ maxHeight: `calc(min(18rem, 50dvh) + ${expandedContentHeight}px)` }}
+      className={cn(
+        "oc-work-scroll scroll-py-6 overflow-x-hidden rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+        (fades.top || fades.bottom) && "scrollbar-gutter-stable",
+        getVirtualizedScrollFadeClassName(fades),
+      )}
+    />
   );
 }
 
@@ -511,8 +576,7 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
   const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup } =
     use(TimelineRowActivityCtx);
   const compacting = row.compacting === true || isCompacting;
-  const rawMode = isPreparingWorktree ? "worktree" : compacting ? "compacting" : "working";
-  const mode = useStatusSteady(rawMode, { enabled: !compacting && !isPreparingWorktree });
+  const mode = isPreparingWorktree ? "worktree" : compacting ? "compacting" : "working";
   const workingWord = gt("Working");
   const shimmerText =
     mode === "worktree"
@@ -608,22 +672,14 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
   const m = useMessages();
-  const {
-    isCompacting,
-    isPreparingWorktree,
-    liveAnswerPreview,
-    providerStartingLabel,
-    providerStarting,
-  } = use(TimelineRowActivityCtx);
+  const { isCompacting, isPreparingWorktree, providerStartingLabel, providerStarting } =
+    use(TimelineRowActivityCtx);
   if (isPreparingWorktree || isCompacting) return <WorkLogRow label="" />;
   // A failed group keeps this disclosure while an approval waits, but nothing is thinking then.
   const live = ctx.pendingApprovals.size === 0;
-  const headingText =
+  const label =
     (providerStartingLabel === null ? null : m(providerStartingLabel)) ??
-    row.label ??
-    liveAnswerPreview ??
-    "";
-  const primaryWord = live ? gt("Thinking") : gt("Thought");
+    (live ? gt("Thinking") : gt("Thought"));
   const content = (
     <span className="inline-flex min-w-0 items-center gap-2">
       <OcIconTile state={live ? "running" : "idle"} active={live}>
@@ -642,21 +698,15 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
           />
         )}
       </OcIconTile>
-      <span className="inline-flex min-w-0 items-center">
-        <OcDrum
-          slotKey={`thought-word:${row.id}`}
-          text={headingText && providerStartingLabel !== null ? headingText : primaryWord}
-          lineHeight={16}
-          padY={OC_TIMING.TRIGGER_PAD_Y}
-          edgeX={OC_TIMING.CHEVRON_EDGE_X}
-          renderFace={(word, active) =>
-            live && active ? (
-              <OcShimmer text={word} speedPxS={OC_TIMING.SHIMMER_SPEED_PX_S} />
-            ) : (
-              <span className="oc-text-muted">{word}</span>
-            )
-          }
-        />
+      <span
+        key={`${live ? "live" : "done"}:${label}`}
+        className="oc-status-swap inline-flex h-7 min-w-0 max-w-full items-center"
+      >
+        {live ? (
+          <OcShimmer text={label} speedPxS={OC_TIMING.SHIMMER_SPEED_PX_S} />
+        ) : (
+          <span className="oc-truncate-fade oc-text-muted">{label}</span>
+        )}
       </span>
     </span>
   );
@@ -685,7 +735,6 @@ function LiveActivityRow({
   failed = false,
   active = false,
   shimmer = false,
-  slotKey,
 }: {
   label: ReactNode;
   iconName?: WorkEntryIconName;
@@ -695,15 +744,15 @@ function LiveActivityRow({
   failed?: boolean;
   active?: boolean;
   shimmer?: boolean;
-  slotKey?: string;
 }) {
   const animated = active && !failed;
   const tileState = failed ? "failed" : animated ? "running" : "idle";
-  const showShimmer = animated && shimmer && typeof label === "string";
+  const labelText = typeof label === "string" ? label : null;
+  const showShimmer = animated && shimmer && labelText !== null;
   return (
     <div
       ref={animated ? observeVisibleAnimation : undefined}
-      className="oc-ui-text relative flex min-h-7 w-fit max-w-full min-w-0 items-center gap-2"
+      className="oc-ui-text relative flex h-7 min-h-7 w-fit max-w-full min-w-0 items-center gap-2"
     >
       {iconName ? (
         <OcIconTile state={tileState} active={animated}>
@@ -722,27 +771,24 @@ function LiveActivityRow({
         </OcIconTile>
       ) : null}
       <span className="oc-truncate-fade oc-text-muted min-w-0">
-        {typeof label === "string" && slotKey ? (
+        {labelText !== null ? (
           showShimmer ? (
-            <OcDrum
-              slotKey={slotKey}
-              text={label}
-              lineHeight={16}
-              padY={OC_TIMING.TRIGGER_PAD_Y}
-              edgeX={OC_TIMING.CHEVRON_EDGE_X}
-              renderFace={(word, isCurrent) =>
-                isCurrent ? (
-                  <OcShimmer text={word} speedPxS={OC_TIMING.SHIMMER_SPEED_PX_S} />
-                ) : (
-                  <span className="oc-text-muted">{word}</span>
-                )
-              }
-            />
+            <span
+              key={labelText}
+              className="oc-status-swap inline-flex h-7 max-w-full min-w-0 items-center"
+            >
+              <OcShimmer text={labelText} speedPxS={OC_TIMING.SHIMMER_SPEED_PX_S} />
+            </span>
           ) : (
-            <OcActivityLabel slotKey={slotKey} label={label} animate />
+            <span
+              key={labelText}
+              className="oc-status-swap oc-truncate-fade inline-flex h-7 max-w-full min-w-0 items-center truncate"
+            >
+              {labelText}
+            </span>
           )
-        ) : showShimmer ? (
-          <OcShimmer text={label} speedPxS={OC_TIMING.SHIMMER_SPEED_PX_S} />
+        ) : showShimmer && labelText !== null ? (
+          <OcShimmer text={labelText} speedPxS={OC_TIMING.SHIMMER_SPEED_PX_S} />
         ) : (
           label
         )}
@@ -770,28 +816,9 @@ export function LiveWorkEntryTimelineRow({
   const pendingApproval =
     item?.type === "approval_request" ? ctx.pendingApprovals.get(item.requestId) : undefined;
   const isExpanded = row.expanded && ctx.closingWorkGroupIds?.has(row.groupId) !== true;
-  const summaryContext =
-    !pendingApproval && !isExpanded ? buildWorkGroupSummaryContext(row.groupedEntries) : "";
-  const aiTitle = useAiWorkGroupTitle({
-    enabled: !pendingApproval && !isExpanded && summaryContext.length > 0,
-    environmentId: ctx.activeThreadEnvironmentId,
-    cwd: ctx.workspaceRoot,
-    summaryContext,
-    mode: row.active ? "live" : "done",
-  });
   if (pendingApproval) return <TimelinePendingApprovalRow approval={pendingApproval} />;
 
   const failed = workEntryDisplayIndicatesToolFailure(row.entry);
-  const thoughtLine =
-    row.thought && !row.expanded
-      ? liveThoughtLine(sliceThoughtPreviewSource(row.thought.detail ?? ""))
-      : "";
-  const thoughtIsStatus = thoughtLine !== "" && row.entry === row.thought;
-
-  const isReasoning = row.entry.itemType === "reasoning";
-  const smartTitle =
-    aiTitle ??
-    (!isExpanded ? deriveSmartWorkTitle(row.groupedEntries, row.active ? "live" : "done") : null);
   return (
     <button
       type="button"
@@ -799,7 +826,7 @@ export function LiveWorkEntryTimelineRow({
       aria-label={
         failed
           ? gt("{label}, tool call failed", {
-              label: smartTitle ?? threadLabel?.text ?? label,
+              label: threadLabel?.text ?? label,
             })
           : undefined
       }
@@ -808,17 +835,8 @@ export function LiveWorkEntryTimelineRow({
     >
       <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
         <LiveActivityRow
-          slotKey={`live:${row.id}`}
           label={
-            smartTitle ? (
-              smartTitle
-            ) : thoughtIsStatus || isReasoning ? (
-              row.active ? (
-                gt("Thinking")
-              ) : (
-                gt("Thought")
-              )
-            ) : threadLabel ? (
+            threadLabel ? (
               <ThreadReadLabel
                 label={threadLabel}
                 environmentId={ctx.activeThreadEnvironmentId}
@@ -832,10 +850,7 @@ export function LiveWorkEntryTimelineRow({
           toolIcon={row.entry.toolIcon ?? row.entry.toolSource?.icon}
           failed={failed}
           active={row.active}
-          shimmer={
-            row.active &&
-            (smartTitle !== null || thoughtIsStatus || row.entry.itemType === "reasoning")
-          }
+          shimmer={row.active && row.entry.itemType === "reasoning"}
         />
         <OcTriangle open={isExpanded} className="ms-0.5" />
       </span>
@@ -850,16 +865,9 @@ export function WorkGroupToggleTimelineRow({
 }) {
   const ctx = use(TimelineRowCtx);
   const isExpanded = row.expanded && ctx.closingWorkGroupIds?.has(row.groupId) !== true;
-  const aiTitle = useAiWorkGroupTitle({
-    enabled: !isExpanded && Boolean(row.summaryContext),
-    environmentId: ctx.activeThreadEnvironmentId,
-    cwd: ctx.workspaceRoot,
-    summaryContext: row.summaryContext ?? "",
-    mode: "done",
-  });
   return (
     <WorkGroupHeader
-      label={aiTitle ?? row.summary}
+      label={row.summary}
       iconName={row.toolSurface ?? toolGroupSummaryIconName(row.summaryKind)}
       toolIcon={row.toolIcon}
       failed={row.hasFailure}
@@ -903,7 +911,9 @@ function WorkGroupHeader(props: {
         </span>
       </OcIconTile>
       <span className="inline-flex min-w-0 shrink items-center gap-1">
-        <OcActivityLabel slotKey={`group:${props.createdAt}`} label={props.label} animate />
+        <span key={props.label} className="oc-status-swap oc-truncate-fade min-w-0">
+          {props.label}
+        </span>
         <OcTriangle open={props.expanded} className="ms-0.5" />
       </span>
       <span className="ms-auto flex shrink-0 items-center">

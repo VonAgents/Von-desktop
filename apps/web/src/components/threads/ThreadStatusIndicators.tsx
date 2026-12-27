@@ -18,7 +18,6 @@ import {
   type VcsStatusResult,
 } from "@von/contracts";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { TerminalIcon } from "lucide-react";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { useEnvironment, usePrimaryEnvironmentId } from "../../state/environments";
 import { EnvironmentMachineIcon } from "../project/EnvironmentMachineIcon";
@@ -798,11 +797,89 @@ export function terminalStatusFromRunningIds(
   };
 }
 
-function synchronizeTerminalPulse(event: AnimationEvent<SVGSVGElement>) {
-  if (event.animationName !== "status-pulse") return;
+export function WorkingSquaresIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="currentColor"
+      aria-hidden="true"
+      className={cn("shrink-0 text-foreground", className)}
+    >
+      <rect
+        x="2.25"
+        y="2.25"
+        width="4.85"
+        height="4.85"
+        rx="1.4"
+        className="oc-working-tile oc-working-tile-1"
+      />
+      <rect
+        x="8.9"
+        y="2.25"
+        width="4.85"
+        height="4.85"
+        rx="1.4"
+        className="oc-working-tile oc-working-tile-2"
+      />
+      <rect
+        x="8.9"
+        y="8.9"
+        width="4.85"
+        height="4.85"
+        rx="1.4"
+        className="oc-working-tile oc-working-tile-3"
+      />
+      <rect
+        x="2.25"
+        y="8.9"
+        width="4.85"
+        height="4.85"
+        rx="1.4"
+        className="oc-working-tile oc-working-tile-4"
+      />
+    </svg>
+  );
+}
+
+export function SmoothTerminalIcon({
+  className,
+  animated = false,
+  onAnimationStart,
+}: {
+  className?: string;
+  animated?: boolean;
+  onAnimationStart?: (event: AnimationEvent<SVGLineElement>) => void;
+}) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={cn("shrink-0", className)}
+    >
+      <rect x="2" y="2.75" width="12" height="10.5" rx="3" />
+      <path d="M5.5 6.4 7.35 8 5.5 9.6" />
+      <line
+        x1="8.7"
+        y1="9.6"
+        x2="10.7"
+        y2="9.6"
+        className={animated ? "oc-terminal-cursor" : undefined}
+        onAnimationStart={animated ? onAnimationStart : undefined}
+      />
+    </svg>
+  );
+}
+
+function synchronizeTerminalPulse(event: AnimationEvent<SVGLineElement>) {
+  if (event.animationName !== "oc-terminal-cursor-pulse") return;
 
   for (const animation of event.currentTarget.getAnimations()) {
-    if ("animationName" in animation && animation.animationName === "status-pulse") {
+    if ("animationName" in animation && animation.animationName === "oc-terminal-cursor-pulse") {
       animation.startTime = 0;
     }
   }
@@ -849,8 +926,9 @@ export function ThreadTerminalStatusButton({
       }
       label={label}
     >
-      <TerminalIcon
-        className="size-3.5 motion-safe:animate-status-pulse"
+      <SmoothTerminalIcon
+        className="size-3.5"
+        animated
         onAnimationStart={synchronizeTerminalPulse}
       />
     </SharedTooltipTrigger>
@@ -1046,8 +1124,9 @@ export function ThreadRowTrailingStatus({ thread }: { thread: SidebarThreadSumma
           }
           label={terminalStatus.label}
         >
-          <TerminalIcon
-            className={`size-3 ${terminalStatus.pulse ? "motion-safe:animate-status-pulse" : ""}`}
+          <SmoothTerminalIcon
+            className="size-3"
+            animated={terminalStatus.pulse}
             onAnimationStart={synchronizeTerminalPulse}
           />
         </SharedTooltipTrigger>

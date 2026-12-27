@@ -64,9 +64,13 @@ export function TimelineMinimap({
   const railRef = (node: HTMLDivElement | null) => {
     if (!node) return;
     setRailHeight(node.getBoundingClientRect().height);
-    return observeResize(node, ([entry]) => {
-      if (entry) setRailHeight(entry.contentRect.height);
-    });
+    return observeResize(
+      node,
+      ([entry]) => {
+        if (entry) setRailHeight(entry.contentRect.height);
+      },
+      { flush: false },
+    );
   };
 
   const pressedOnStripRef = useRef(false);

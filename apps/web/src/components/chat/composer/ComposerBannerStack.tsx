@@ -114,7 +114,7 @@ export function NoticeText({
       );
     };
     measure();
-    const stopObserving = observeResize([text, banner ?? text], measure);
+    const stopObserving = observeResize([text, banner ?? text], measure, { flush: false });
     let content = text.textContent;
     const mutations = new MutationObserver(() => {
       if (text.textContent !== content) {

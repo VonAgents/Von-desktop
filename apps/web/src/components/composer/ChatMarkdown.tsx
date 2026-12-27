@@ -245,7 +245,6 @@ import {
 } from "../chat/markdown/MarkdownCodeBlock.logic";
 import { reportMarkdownActionFailure } from "../chat/markdown/markdownActionFailure";
 import { useAdaptiveDrip } from "../chat/opencode/useAdaptiveDrip";
-import { useSmoothStreamReveal } from "../chat/opencode/useSmoothStreamReveal";
 import { OC_TIMING } from "../chat/opencode/spring";
 import {
   countProseChars,
@@ -272,6 +271,8 @@ interface ChatMarkdownProps {
   isStreaming?: boolean;
   /** Identifies a streaming reply across remounts, so text already shown does not fade in again. */
   streamingId?: string | undefined;
+  /** Animates a brand-new reply on mount even if streaming already finished before mount. */
+  animateArrival?: boolean | undefined;
   skills?: ReadonlyArray<ServerProviderSkill>;
   className?: string;
   lineBreaks?: boolean;
@@ -2132,13 +2133,22 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
 // Tracks active fading word birth times outside React state so settled words fold
 // cleanly back into plain merged text without triggering extra renders or React Compiler
 // ref-during-render violations.
-const STREAM_WORD_SETTLE_MS = Math.round(OC_TIMING.DRIP_WORD_FADE_S * 1000) + 80;
+const STREAM_WORD_SETTLE_MS = Math.round(
+  (OC_TIMING.DRIP_WORD_FADE_S + OC_TIMING.DRIP_INK_TAIL_PAD_S) * 1000,
+);
 interface StreamWordBlockState {
   readonly births: Map<number, WordBirthEntry>;
   settledThrough: number;
+  seedProseLen: number;
 }
 const streamWordStateByBlock = new Map<string, StreamWordBlockState>();
-const lastStreamSplits = new Map<string, { text: string; blocks: ReadonlyArray<string> | null }>();
+interface StreamSplitHistory {
+  text: string;
+  blocks: ReadonlyArray<string> | null;
+  wasSplit: boolean;
+  joined: boolean;
+}
+const lastStreamSplits = new Map<string, StreamSplitHistory>();
 
 function blockWordState(streamKey: string): StreamWordBlockState {
   let state = streamWordStateByBlock.get(streamKey);
@@ -2147,7 +2157,7 @@ function blockWordState(streamKey: string): StreamWordBlockState {
       const oldest = streamWordStateByBlock.keys().next().value;
       if (oldest !== undefined) streamWordStateByBlock.delete(oldest);
     }
-    state = { births: new Map(), settledThrough: 0 };
+    state = { births: new Map(), settledThrough: 0, seedProseLen: 0 };
     streamWordStateByBlock.set(streamKey, state);
   }
   return state;
@@ -2195,15 +2205,28 @@ const MarkdownSource = memo(function MarkdownSource({
   const islandState = use(ChatMarkdownRendererContext);
   const renderTree = (() => {
     if (!animateWords) return entry.tree;
-    if (!streamWordKey || streamNowMs <= 0) {
+    if (!streamWordKey) {
       return wrapStreamingWords(entry.tree, skipBefore, { omitSettledSpans: true });
     }
     const state = blockWordState(streamWordKey);
+    if (streamNowMs <= 0) {
+      if (!skipInitialFade && state.births.size === 0 && state.settledThrough === 0) {
+        state.seedProseLen = countProseChars(entry.tree);
+      }
+      return wrapStreamingWords(entry.tree, skipBefore, { omitSettledSpans: true });
+    }
+    // Preserve the initial seed chunk key (`sw-0`) across the first timed commit so a
+    // fast burst after a pause never folds into an already-opaque seed span.
+    if (state.seedProseLen > 0 && state.births.size === 0 && state.settledThrough === 0) {
+      state.births.set(0, { birth: streamNowMs, end: state.seedProseLen });
+      state.seedProseLen = 0;
+    }
     // Reset high-water mark if the block shrunk (e.g., rewrite or revert).
     const proseChars = countProseChars(entry.tree);
     if (proseChars < state.settledThrough) {
       state.births.clear();
       state.settledThrough = 0;
+      state.seedProseLen = 0;
     }
     state.settledThrough = pruneWordBirths(
       state.births,
@@ -2242,39 +2265,41 @@ function ChatMarkdown({
   parseRawHtml = true,
   extensions = NO_EXTENSIONS,
   renderInsights = false,
+  animateArrival = false,
   ...props
 }: ChatMarkdownProps) {
   const { isStreaming, streamingId } = props;
-  const canDrip =
-    Boolean(isStreaming) && !inline && extensions === NO_EXTENSIONS && !props.onTaskListChange;
-  const { visibleText, isDraining, commitTimeMs } = useAdaptiveDrip(text, canDrip, streamingId);
-  const dripActive =
-    !inline &&
-    extensions === NO_EXTENSIONS &&
-    !props.onTaskListChange &&
-    (Boolean(isStreaming) || isDraining);
-  const renderedText = dripActive ? visibleText : text;
-  const [textAtMount] = useState(renderedText);
   const [remounted] = useState(
     () => streamingId !== undefined && shownStreamingIds.has(streamingId),
   );
+  const canAnimate = !inline && extensions === NO_EXTENSIONS && !props.onTaskListChange;
+  const wantsArrival = Boolean(animateArrival) && !remounted && streamingId !== undefined;
+  const canDrip = Boolean(isStreaming) && canAnimate;
+  const { visibleText, isDraining, commitTimeMs } = useAdaptiveDrip(
+    text,
+    canDrip,
+    streamingId,
+    remounted,
+    wantsArrival && canAnimate,
+  );
+  const dripActive = canAnimate && (Boolean(isStreaming) || isDraining);
+  const renderedText = dripActive ? visibleText : text;
+  const [textAtMount] = useState(renderedText);
   const [skipMountBlockIndex] = useState(() => {
-    if (!remounted && textAtMount.length <= OC_TIMING.DRIP_SEED_MAX_LEN) return -1;
+    if (!remounted) return -1;
     return (splitMarkdownBlocks(textAtMount) ?? [textAtMount]).length - 1;
   });
   // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- Records the reply outside React so the next mount after a thread switch or virtualized scroll knows it was shown.
   useEffect(() => {
-    if (isStreaming && streamingId !== undefined) shownStreamingIds.add(streamingId);
-    else if (!isStreaming && !isDraining && streamingId !== undefined) {
+    if ((isStreaming || wantsArrival) && streamingId !== undefined) {
+      shownStreamingIds.add(streamingId);
+    } else if (!isStreaming && !isDraining && streamingId !== undefined) {
       lastStreamSplits.delete(streamingId);
     }
-  }, [isStreaming, isDraining, streamingId]);
-  const { outerRef: revealOuterRef, innerRef: revealInnerRef } = useSmoothStreamReveal(
-    dripActive,
-    remounted,
-  );
+  }, [isStreaming, wantsArrival, isDraining, streamingId]);
   // Streaming re-renders only the last block; offsets for task edits, and extensions that read
   // the whole message, need the whole text.
+  let joinedReParse = false;
   const streamingBlocks = (() => {
     if (!dripActive) return null;
     const splitId = streamingId ?? "";
@@ -2283,24 +2308,28 @@ function ChatMarkdown({
       ? splitMarkdownBlocksIncremental(renderedText, previous.text, previous.blocks)
       : splitMarkdownBlocks(renderedText);
     if (splitId) {
+      // Document::Joined guard (drip.rs:107): if a late delimiter merges split blocks back
+      // into one, keep already-rendered prose opaque instead of re-fading the whole message.
+      const isSplitNow = split !== null && split.length > 1;
+      const wasSplit = previous?.wasSplit ?? false;
+      let joined = previous?.joined ?? false;
+      if (isSplitNow) joined = false;
+      else if (wasSplit && !joined) joined = true;
+      joinedReParse = joined && (split?.length ?? 1) === 1;
+      const nextWasSplit = (wasSplit || isSplitNow) && !joined;
       if (lastStreamSplits.size > 32) {
         const oldest = lastStreamSplits.keys().next().value;
         if (oldest !== undefined) lastStreamSplits.delete(oldest);
       }
-      lastStreamSplits.set(splitId, { text: renderedText, blocks: split });
+      lastStreamSplits.set(splitId, {
+        text: renderedText,
+        blocks: split,
+        wasSplit: nextWasSplit,
+        joined,
+      });
     }
     return split ?? [renderedText];
   })();
-  // Document::Joined guard (drip.rs:107): if a late delimiter merges split blocks back into one,
-  // keep already-rendered prose opaque instead of re-fading the whole message.
-  const [splitHistory, setSplitHistory] = useState({ wasSplit: false, joined: false });
-  const isSplitNow = streamingBlocks !== null && streamingBlocks.length > 1;
-  if (isSplitNow && (!splitHistory.wasSplit || splitHistory.joined)) {
-    setSplitHistory({ wasSplit: true, joined: false });
-  } else if (splitHistory.wasSplit && !isSplitNow && !splitHistory.joined) {
-    setSplitHistory({ wasSplit: true, joined: true });
-  }
-  const joinedReParse = dripActive && splitHistory.joined && (streamingBlocks?.length ?? 1) === 1;
   const { componentState, handleCopy, markdownRef, localMediaPreview, closeLocalMediaPreview } =
     useChatMarkdownState({ text: renderedText, inline, ...props }, streamingBlocks);
   const Root = inline ? "span" : "div";
@@ -2327,8 +2356,10 @@ function ChatMarkdown({
           markdown={markdown}
           // Every block before the last is finished, so its parse can be reused.
           cache={!dripActive || index < blocks.length - 1}
-          animateWords={dripActive && index === blocks.length - 1 && !joinedReParse}
-          skipInitialFade={index === skipMountBlockIndex}
+          animateWords={
+            dripActive && !joinedReParse && (!remounted || index >= skipMountBlockIndex)
+          }
+          skipInitialFade={remounted && index <= skipMountBlockIndex}
           streamWordKey={streamingId !== undefined ? `${streamingId}:${index}` : undefined}
           streamNowMs={commitTimeMs}
         />
@@ -2352,13 +2383,7 @@ function ChatMarkdown({
       }
       onCopy={handleCopy}
     >
-      {!inline && !props.onTaskListChange ? (
-        <div ref={revealOuterRef} className="oc-stream-reveal">
-          <div ref={revealInnerRef}>{renderedBlocks}</div>
-        </div>
-      ) : (
-        renderedBlocks
-      )}
+      {renderedBlocks}
       {localMediaPreview ? (
         <ExpandedImageDialog preview={localMediaPreview} onClose={closeLocalMediaPreview} />
       ) : null}

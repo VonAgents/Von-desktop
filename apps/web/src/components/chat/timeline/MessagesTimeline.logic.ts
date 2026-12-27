@@ -12,12 +12,8 @@ import { claudeResumeCompactionAge } from "@von/shared/claudeCompaction";
 import { IDLE_COMPACTING_LABELS, IDLE_COMPACTION_TITLES } from "@von/client-runtime/user-message";
 import type { HandoffTimelineRun } from "@von/client-runtime/handoff";
 import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
-import { commandDisplayText, commandProgramName } from "@von/client-runtime/work-log/command-label";
-import { buildWorkGroupSummaryContext } from "./useAiWorkGroupTitle";
-import { deriveSmartWorkTitle } from "./workGroupTitle";
 import {
   commandlessCommandLabel,
-  genericCommandStatusLabel,
   liveActivityToolStatus,
   normalizeCompactToolLabel,
   resolveWorkEntryToolPresentation,
@@ -74,11 +70,7 @@ import { formatDuration } from "@von/shared/orchestrationTimingCopy";
 import { formatWorkspaceRelativePath } from "../../../utils/filePathDisplay";
 import { m, type MessageResolver } from "../../../i18n/messages";
 import { collectToolFilePaths } from "@von/shared/toolActivity";
-import {
-  dynamicToolTitle,
-  formatReadToolLabel,
-  formatSearchToolLabel,
-} from "@von/shared/toolActivityCopy";
+import { dynamicToolTitle, formatSearchToolLabel } from "@von/shared/toolActivityCopy";
 import { isHostPath } from "@von/shared/path";
 
 export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
@@ -102,9 +94,89 @@ function workEntryIsActiveTurnActivity(entry: WorkLogEntry): boolean {
   );
 }
 
+const LITERAL_COMMAND_MAX_CHARS = 80;
+
+/** Normalize a shell command into a compact, single-line literal label. */
+export function compactLiteralCommand(command: string): string {
+  const normalized = command.replace(/\s+/g, " ").trim();
+  return normalized.length > LITERAL_COMMAND_MAX_CHARS
+    ? `${normalized.slice(0, LITERAL_COMMAND_MAX_CHARS - 1).trimEnd()}…`
+    : normalized;
+}
+
+/** Final path segment (either separator) for compact file labels. */
+export function fileBaseName(path: string): string {
+  const segments = path.split(/[\\/]/).filter((segment) => segment.length > 0);
+  return segments.at(-1) ?? path;
+}
+
+function readToolLabel(
+  path: string,
+  extraCount: number,
+  active: boolean,
+  resolve: MessageResolver,
+): string {
+  const base = path.trim() ? fileBaseName(path) : "";
+  if (active) {
+    if (!base) {
+      return extraCount > 0
+        ? resolve(msg("Reading files +{count}", { count: extraCount }))
+        : resolve(msg("Reading file"));
+    }
+    return extraCount > 0
+      ? resolve(msg("Reading {path} +{count}", { path: base, count: extraCount }))
+      : resolve(msg("Reading {path}", { path: base }));
+  }
+  if (!base) {
+    return extraCount > 0
+      ? resolve(msg("Read files +{count}", { count: extraCount }))
+      : resolve(msg("Read file"));
+  }
+  return extraCount > 0
+    ? resolve(msg("Read {path} +{count}", { path: base, count: extraCount }))
+    : resolve(msg("Read {path}", { path: base }));
+}
+
+function editToolLabel(
+  changedFiles: ReadonlyArray<string>,
+  active: boolean,
+  resolve: MessageResolver,
+): string | null {
+  const first = changedFiles[0];
+  if (!first) return null;
+  const base = fileBaseName(first);
+  const extraCount = changedFiles.length - 1;
+  if (active) {
+    return extraCount > 0
+      ? resolve(msg("Editing {path} +{count}", { path: base, count: extraCount }))
+      : resolve(msg("Editing {path}", { path: base }));
+  }
+  return extraCount > 0
+    ? resolve(msg("Edited {path} +{count}", { path: base, count: extraCount }))
+    : resolve(msg("Edited {path}", { path: base }));
+}
+
+function commandStatusLabel(
+  command: string,
+  status: ReturnType<typeof liveActivityToolStatus>,
+  resolve: MessageResolver,
+): string {
+  return resolve(
+    status === "inProgress"
+      ? msg('Running "{command}"', { command })
+      : status === "failed"
+        ? msg('Failed "{command}"', { command })
+        : status === "declined"
+          ? msg('Declined "{command}"', { command })
+          : status === "stopped"
+            ? msg('Stopped "{command}"', { command })
+            : msg('Ran "{command}"', { command }),
+  );
+}
+
 function singleToolCallLabel(entry: WorkLogEntry, resolve: MessageResolver): string {
   if (entry.itemType === "reasoning") {
-    return entry.detail?.trim().replace(/\s+/g, " ") || resolve(msg("Thought"));
+    return resolve(msg("Thought"));
   }
   const toolPresentation = resolveWorkEntryToolPresentation(entry, "completed", resolve);
   if (toolPresentation) return toolPresentation.displayName;
@@ -151,12 +223,14 @@ export function workEntryDisplayLabel(
 ) {
   if (entry.itemType === "system_notice") return entry.label;
   if (entry.itemType === "reasoning" || entry.tone === "thinking") {
-    const thought = entry.detail?.trim().replace(/\s+/g, " ");
-    return thought || entry.label;
+    return entry.toolLifecycleStatus === "inProgress"
+      ? resolve(msg("Thinking"))
+      : resolve(msg("Thought"));
   }
   const toolPresentation = resolveWorkEntryToolPresentation(entry, undefined, resolve);
   if (toolPresentation) return toolPresentation.displayName;
-  if (entry.command?.trim()) return commandDisplayText(entry.command);
+  const command = entry.command ? compactLiteralCommand(entry.command) : "";
+  if (command) return commandStatusLabel(command, "completed", resolve);
   const commandless = commandlessCommandLabel(
     entry,
     liveActivityToolStatus(entry.toolLifecycleStatus, false),
@@ -173,7 +247,11 @@ export function workEntryDisplayLabel(
   }
   const readPaths = action === "read" ? workEntryReadPaths(entry, workspaceRoot) : [];
   if (action === "read" && readPaths[0]) {
-    return formatReadToolLabel(readPaths[0], readPaths.length - 1, resolve);
+    return readToolLabel(readPaths[0], readPaths.length - 1, false, resolve);
+  }
+  if (action === "edit" && entry.changedFiles?.length) {
+    const editLabel = editToolLabel(entry.changedFiles, false, resolve);
+    if (editLabel) return editLabel;
   }
   const providerRetry =
     entry.projectedItem?.item.type === "error" && entry.projectedItem.item.retry !== undefined;
@@ -191,15 +269,10 @@ export function workEntryDisplayLabel(
   }
   const [firstPath] = entry.changedFiles ?? [];
   if (firstPath) {
-    const path = formatWorkspaceRelativePath(firstPath, workspaceRoot);
+    const path = fileBaseName(formatWorkspaceRelativePath(firstPath, workspaceRoot));
     return entry.changedFiles!.length === 1
       ? path
-      : resolve(
-          msg("{count, plural, one {{path} +{count} more} other {{path} +{count} more}}", {
-            path,
-            count: entry.changedFiles!.length - 1,
-          }),
-        );
+      : resolve(msg("{path} +{count} more", { path, count: entry.changedFiles!.length - 1 }));
   }
   if (action === "read" && !entry.viewedImagePath) {
     return resolve(msg("Read file"));
@@ -262,10 +335,7 @@ export function liveWorkEntryLabel(
 ) {
   const status = liveActivityToolStatus(entry.toolLifecycleStatus, active);
   if (entry.itemType === "reasoning") {
-    return (
-      entry.detail?.trim().replace(/\s+/g, " ") ||
-      (status === "inProgress" ? resolve(msg("Thinking")) : resolve(msg("Thought")))
-    );
+    return status === "inProgress" ? resolve(msg("Thinking")) : resolve(msg("Thought"));
   }
   const toolPresentation = resolveWorkEntryToolPresentation(
     { ...entry, toolLifecycleStatus: status },
@@ -273,23 +343,16 @@ export function liveWorkEntryLabel(
     resolve,
   );
   if (toolPresentation) return toolPresentation.displayName;
-  const command = entry.command?.trim();
-  if (command) {
-    const program = commandProgramName(command);
-    if (program == null) {
-      return genericCommandStatusLabel(status, resolve);
-    }
-    return resolve(
-      status === "inProgress"
-        ? msg("Running {program}", { program })
-        : status === "failed"
-          ? msg("Failed {program}", { program })
-          : status === "declined"
-            ? msg("Declined {program}", { program })
-            : status === "stopped"
-              ? msg("Stopped {program}", { program })
-              : msg("Ran {program}", { program }),
-    );
+  const command = entry.command ? compactLiteralCommand(entry.command) : "";
+  if (command) return commandStatusLabel(command, status, resolve);
+  const action = toolGroupAction(entry);
+  const readPaths = action === "read" ? workEntryReadPaths(entry, workspaceRoot) : [];
+  if (action === "read" && readPaths[0]) {
+    return readToolLabel(readPaths[0], readPaths.length - 1, status === "inProgress", resolve);
+  }
+  if (action === "edit" && entry.changedFiles?.length) {
+    const editLabel = editToolLabel(entry.changedFiles, status === "inProgress", resolve);
+    if (editLabel) return editLabel;
   }
   return (
     commandlessCommandLabel(entry, status, resolve) ??
@@ -593,7 +656,6 @@ type MessagesTimelineRowContent =
       hiddenCount: number;
       expanded: boolean;
       summary: string;
-      summaryContext?: string;
       summaryKind: ToolGroupSummaryKind;
       toolSurface?: WorkLogEntry["toolSurface"];
       toolIcon?: WorkLogEntry["toolIcon"];
@@ -2238,11 +2300,9 @@ export function deriveMessagesTimelineRows(
             hiddenCount: visibleGroupedEntries.length,
             expanded,
             summary:
-              deriveSmartWorkTitle(visibleGroupedEntries, "done") ??
-              (singleEntry !== null && !workLogEntryIsToolLike(singleEntry)
+              singleEntry !== null && !workLogEntryIsToolLike(singleEntry)
                 ? singleEntry.label
-                : summarizeToolGroup(visibleGroupedEntries, resolve).summary),
-            summaryContext: buildWorkGroupSummaryContext(visibleGroupedEntries),
+                : summarizeToolGroup(visibleGroupedEntries, resolve).summary,
             summaryKind,
             ...(groupToolSurface ? { toolSurface: groupToolSurface } : {}),
             ...(groupToolIcon ? { toolIcon: groupToolIcon } : {}),

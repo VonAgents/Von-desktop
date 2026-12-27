@@ -418,6 +418,19 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(deck-mob
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
     background: var(--background) !important;
   }
+
+  @media (prefers-reduced-transparency: reduce) {
+    background: var(--background) !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Constrained / CPU-only devices drop remaining surface blurs for solid fills. */
+html[data-oc-perf="constrained"] .surface-glass {
+  background: var(--background);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 @utility alert-glass {
@@ -794,7 +807,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(deck-mob
     transparent 100%
   );
   mask-repeat: no-repeat;
-  animation: live-activity-focus 2.2s steps(30) infinite;
+  animation: live-activity-focus 2s linear infinite;
   animation-play-state: var(--visible-animation-state, paused);
   will-change: var(--visible-animation-will-change, auto);
 
@@ -807,13 +820,36 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(deck-mob
 
 @utility live-activity-focus-counter {
   width: 100%;
-  animation: live-activity-focus-counter 2.2s steps(30) infinite;
+  animation: live-activity-focus-counter 2s linear infinite;
   animation-play-state: var(--visible-animation-state, paused);
   will-change: var(--visible-animation-will-change, auto);
 
   @media (prefers-reduced-motion: reduce), (forced-colors: active) {
     animation: none;
     will-change: auto;
+  }
+}
+
+html[data-oc-perf="constrained"] .live-activity-focus,
+html[data-oc-perf="constrained"] .live-activity-focus-counter {
+  animation: none;
+  -webkit-mask-image: none;
+  mask-image: none;
+  will-change: auto;
+}
+
+html[data-oc-perf="constrained"] .live-activity-focus {
+  opacity: 0.62;
+  animation: live-activity-focus-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes live-activity-focus-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
   }
 }
 
@@ -965,6 +1001,7 @@ html[data-oc-perf="constrained"] {
 
   .messages-timeline-row-frame {
     padding-inline: 0;
+    contain: style;
   }
 
   .settings-slider {
@@ -1146,7 +1183,7 @@ html[data-oc-perf="constrained"] {
   --message-surface: #f5f5f7;
   --message-foreground: #1d1d1f;
   --message-action: #333333;
-  --message-action-foreground: #333333;
+  --message-action-foreground: #ffffff;
   --message-action-hover: #1d1d1f;
   --accent: color-mix(in srgb, var(--foreground) 7%, transparent);
   --accent-foreground: var(--foreground);
@@ -1230,8 +1267,8 @@ html[data-oc-perf="constrained"] {
     --accent-foreground: var(--foreground);
     --message-surface: #252320;
     --message-foreground: #faf9f5;
-    --message-action: #a09d96;
-    --message-action-foreground: #a09d96;
+    --message-action: #e8e7e2;
+    --message-action-foreground: #181715;
     --message-action-hover: #faf9f5;
     --error: #d96969;
     --error-foreground: #e58b8b;
@@ -1918,13 +1955,11 @@ code {
 
 /* Chat markdown rendering */
 
-.chat-markdown > :first-child,
-.chat-markdown > .oc-stream-reveal > div > :first-child {
+.chat-markdown > :first-child {
   margin-top: 0;
 }
 
-.chat-markdown > :last-child,
-.chat-markdown > .oc-stream-reveal > div > :last-child {
+.chat-markdown > :last-child {
   margin-bottom: 0;
 }
 
@@ -4455,24 +4490,34 @@ html.dark .von-onboard-scrim {
 @keyframes von-voice-word-in {
   from {
     opacity: 0;
-    transform: translateY(2px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 
 .animate-von-voice-word {
-  animation: von-voice-word-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: von-voice-word-in 320ms cubic-bezier(0.33, 1, 0.68, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-von-drill-right,
   .animate-von-drill-left,
-  .animate-von-tab-fade,
-  .animate-von-voice-word {
+  .animate-von-tab-fade {
     animation: none !important;
+  }
+
+  .animate-von-voice-word {
+    animation: von-voice-word-fade 120ms ease both !important;
+  }
+
+  @keyframes von-voice-word-fade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
   }
 
   :is(

@@ -99,7 +99,7 @@ const STOP_PENDING_MAX_MS = 10_000;
 const STOP_LANDED_CLICK_GUARD_MS = 500;
 
 const messageActionPillClassName =
-  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-message-action font-medium text-base text-message-action-foreground shadow-xs shadow-message-action/24 outline-none hover:bg-message-action-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64 disabled:shadow-none sm:text-sm";
+  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-foreground font-medium text-base text-background shadow-xs outline-none transition-[background-color,opacity,transform] duration-100 hover:opacity-90 active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70 disabled:pointer-events-none disabled:opacity-40 disabled:shadow-none sm:text-sm";
 
 const preventPointerFocus: PointerEventHandler<HTMLElement> = (event) => {
   event.preventDefault();
@@ -161,7 +161,7 @@ function StopGenerationButton({
         <button
           type="button"
           className={cn(
-            "oc-submit-btn flex shrink-0 cursor-pointer items-center justify-center bg-foreground text-background hover:opacity-90 disabled:cursor-not-allowed [&_svg]:pointer-events-none",
+            "oc-submit-btn flex shrink-0 cursor-pointer items-center justify-center bg-foreground text-background outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70 disabled:cursor-not-allowed [&_svg]:pointer-events-none",
             insidePendingAction ? "size-7" : "size-7",
           )}
           onPointerDown={preserveComposerFocusOnPointerDown ? preventPointerFocus : undefined}
@@ -331,7 +331,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         {children}
         <button
           type="submit"
-          className={cn(messageActionPillClassName, "h-8 sm:h-7", compact ? "px-3" : "px-4")}
+          className={cn(messageActionPillClassName, "h-8 sm:h-7", compact ? "px-2.5" : "px-3")}
           {...pointerFocusProps}
           onClick={(event) => {
             if (stopPhase === "landed") event.preventDefault();
@@ -437,8 +437,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     <button
       type={showResume ? "button" : "submit"}
       className={cn(
-        "oc-submit-btn relative isolate flex shrink-0 items-center justify-center overflow-hidden enabled:cursor-pointer disabled:pointer-events-none [&_svg]:pointer-events-none",
-        "bg-foreground text-background hover:opacity-90 disabled:opacity-30",
+        "oc-submit-btn relative isolate flex shrink-0 items-center justify-center overflow-hidden outline-none enabled:cursor-pointer disabled:pointer-events-none [&_svg]:pointer-events-none",
+        "bg-foreground text-background hover:opacity-90 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70 disabled:opacity-30",
       )}
       {...pointerFocusProps}
       onClick={(event) => {

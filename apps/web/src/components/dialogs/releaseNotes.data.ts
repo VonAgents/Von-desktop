@@ -72,6 +72,49 @@ export function resolveReleaseChangelogUrl(version: string): string {
 
 function getCuratedReleases(): Record<string, Omit<ReleaseNotesEntry, "changelogUrl">> {
   return {
+    "1.0.7": {
+      version: "1.0.7",
+      dateLabel: m(msg("December 2026")),
+      summary: m(
+        msg(
+          "Adds Deep Research v2 and an editable BetterOffice document suite, switches default voice dictation to Parakeet Unified 0.6B with a Wispr-style floating pill, ships a 35.5 KB Windows web installer (von.exe), and polishes sidebar status icons and chat responsiveness.",
+        ),
+      ),
+      items: [
+        {
+          title: m(msg("Deep Research v2 & editable Office suite")),
+          description: m(
+            msg(
+              "Adds checkpointed deep research with audit loops and /deep triggers using Tavily, Brave, Exa, or SearXNG (removing 9Router), alongside an editable in-chat BetterOffice & Tiptap canvas, WASM spreadsheet formula verification, lossless docx/xlsx/pptx patching with redlines, brand template export, and a local FTS5 document index.",
+            ),
+          ),
+        },
+        {
+          title: m(msg("35.5 KB von.exe web installer & clean release names")),
+          description: m(
+            msg(
+              "Ships a tiny Windows web bootstrapper (von.exe) that downloads and verifies Von, required OpenCode CLI, and required Parakeet Unified 0.6B with resume support. Turns on maximum installer compression, removes the old 45.9 MB bundled Whisper model by default, and simplifies release names to von.exe, von.dmg, von.AppImage, and von.deb.",
+            ),
+          ),
+        },
+        {
+          title: m(msg("Parakeet voice default & smoother live preview")),
+          description: m(
+            msg(
+              "Sets Parakeet Unified English 0.6B (3.99% WER, native live streaming, CPU-friendly) as the default speech model, adds a floating circle-to-wave voice pill, matches live preview typography to stop size jumping, and fades new words smoothly by opacity.",
+            ),
+          ),
+        },
+        {
+          title: m(msg("Refined sidebar icons & cleaner chat")),
+          description: m(
+            msg(
+              "Replaces the dashed spinning Working badge with a minimal animated 2x2 grid of rounded squares (hiding the visible 'Working' text while keeping accessible labels), replaces the choppy terminal icon with a rounded frame and gently breathing cursor, refines chat arrival/scrolling animations, and removes the in-chat secret-scan/redact banner.",
+            ),
+          ),
+        },
+      ],
+    },
     "1.0.6": {
       version: "1.0.6",
       dateLabel: m(msg("December 2026")),

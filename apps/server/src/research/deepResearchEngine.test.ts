@@ -7,7 +7,6 @@ import {
 } from "./deepResearchEngine.ts";
 import { auditReport, repairReportWithAudit } from "./researchAuditor.ts";
 import { canonicalizeUrl, scoreAndClassifySource } from "./sourceScorer.ts";
-import { searchWebBackend } from "./searchBackends.ts";
 
 function makeMemoryStore(): ResearchCheckpointStore & { runs: Map<string, ResearchRunRecord> } {
   const runs = new Map<string, ResearchRunRecord>();
@@ -108,9 +107,9 @@ describe("Deep Research v2 engine", () => {
       query: "WidgetDB latency cost and risks",
       depth: "deep",
       scope: "web",
-      provider: "nine_router",
+      provider: "tavily",
       apiKey: null,
-      endpoint: "http://router.test",
+      endpoint: null,
       store,
       now: () => new Date("2026-12-26T00:00:00Z"),
       searchImpl: async () => [
@@ -253,9 +252,9 @@ describe("Deep Research v2 engine", () => {
       query: "AcmeDB pricing",
       depth: "deep",
       scope: "web",
-      provider: "nine_router",
+      provider: "tavily",
       apiKey: null,
-      endpoint: "http://router.test",
+      endpoint: null,
       store,
       control,
       searchImpl: async () => [
@@ -297,9 +296,9 @@ describe("Deep Research v2 engine", () => {
       query: "AcmeDB pricing",
       depth: "deep",
       scope: "web",
-      provider: "nine_router",
+      provider: "tavily",
       apiKey: null,
-      endpoint: "http://router.test",
+      endpoint: null,
       store,
       resumeFrom: saved!,
       control: resumeControl,
@@ -313,32 +312,5 @@ describe("Deep Research v2 engine", () => {
     expect(resumed.status).toBe("completed");
     expect(fetchCalls).toBe(1);
     expect(resumed.answerMarkdown).toMatch(/Unverified gap|What Could Not Be Verified/i);
-  });
-
-  it("supports nine_router /v1/search backend with zero API key", async () => {
-    const res = await searchWebBackend({
-      provider: "nine_router",
-      query: "effect-ts",
-      apiKey: null,
-      endpoint: "http://127.0.0.1:49999",
-      safeFetchOptions: {
-        allowPrivateNetworkForTests: true,
-        fetchImpl: async () =>
-          new Response(
-            JSON.stringify({
-              results: [
-                {
-                  title: "Effect Docs",
-                  url: "https://effect.website/docs",
-                  content: "Type-safe functional TypeScript",
-                },
-              ],
-            }),
-            { status: 200, headers: { "content-type": "application/json" } },
-          ),
-      },
-    });
-    expect(res).toHaveLength(1);
-    expect(res[0]?.title).toBe("Effect Docs");
   });
 });

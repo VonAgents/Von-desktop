@@ -1,5 +1,6 @@
 import { copySnapshot } from "../media/copySnapshot";
 import { LiveVoicePreviewOverlay } from "../composer/LiveVoicePreview";
+import { VoiceFlowPill } from "../composer/VoiceFlowPill";
 import { VoiceInputSetup } from "../cards/VoiceInputSetup";
 import { useComposerTypingGuard } from "../composer/useComposerTypingGuard";
 import { insertAttachmentReferencesForDraft } from "../composer/composerAttachmentReferences";
@@ -130,7 +131,7 @@ import {
 import { buildDraftThreadRouteParams, buildThreadRouteParams } from "../../../utils/threadRoutes";
 import { ComposerStashBadge } from "../composer/ComposerStashBadge";
 import { ComposerStashMenu } from "../composer/ComposerStashMenu";
-import { ComposerTasksMenu } from "../composer/ComposerTasksMenu";
+import { ComposerTopTray } from "../composer/ComposerTopTray";
 import { useComposerTriggerState } from "../composer/useComposerTriggerState";
 import { useComposerMenuItems } from "../composer/useComposerMenuItems";
 import { useComposerMultilinePrompt } from "../composer/useComposerMultilinePrompt";
@@ -3921,46 +3922,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         if (isInsideRestingComposerControlScope(event.target)) return;
         composerMentionDragHandlers.onDrop(event);
       }}
-      className="mx-auto w-full min-w-0 max-w-(--chat-composer-max-width)"
+      className="relative mx-auto w-full min-w-0 max-w-(--chat-composer-max-width)"
       data-chat-composer-form="true"
       {...threadContextDropTargetProps()}
     >
+      <VoiceFlowPill
+        phase={speechInput.state.phase}
+        level={speechInput.level}
+        placement={isFreshNewChat ? "below" : "above"}
+      />
       <ComposerBanner.Dock>
         <ComposerBanner.Column>
           <ComposerBannerStack items={shelfItems} />
-          {props.queuedPrompts}
-          {activeTodoList && !showComposerTopDrawer ? (
-            <ComposerTasksMenu
-              steps={activeTodoList.steps}
-              {...(activeTodoList.explanation ? { explanation: activeTodoList.explanation } : {})}
-              minimized={isTasksMenuMinimized}
-              onToggleMinimized={toggleTasksMenuMinimizedStable}
-            />
-          ) : null}
-          {showComposerTopDrawer ? (
-            <ComposerBanner.Attachment>
-              <ComposerBanner.Root data-chat-composer-top-drawer="true" variant="info">
-                {pendingUserInputs.length > 0 ? (
-                  <ComposerPendingUserInputPanel
-                    pendingUserInputs={pendingUserInputs}
-                    cwd={gitCwd ?? undefined}
-                    threadRef={routeThreadRef}
-                    disabled={!canOperateThread}
-                    respondingRequestIds={
-                      activePendingIsResponding && activePendingUserInput
-                        ? [...respondingRequestIds, activePendingUserInput.requestId]
-                        : respondingRequestIds
-                    }
-                    answers={activePendingDraftAnswers}
-                    questionIndex={activePendingQuestionIndex}
-                    onToggleOption={onSelectActivePendingUserInputOption}
-                    onAdvance={onAdvanceActivePendingUserInput}
-                    onDismiss={onDismissActivePendingUserInput}
-                  />
-                ) : null}
-              </ComposerBanner.Root>
-            </ComposerBanner.Attachment>
-          ) : null}
         </ComposerBanner.Column>
         <ComposerStashBadge
           count={stashQueue.length}
@@ -3969,6 +3942,36 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           onToggleMenu={toggleStashMenuStable}
         />
       </ComposerBanner.Dock>
+      <ComposerTopTray
+        activeTodoList={activeTodoList && !showComposerTopDrawer ? activeTodoList : null}
+        tasksMinimized={isTasksMenuMinimized}
+        onToggleTasksMinimized={toggleTasksMenuMinimizedStable}
+        queuedPrompts={props.queuedPrompts ?? null}
+        commandMenuOpen={composerSuggestionsVisible || (isStashMenuOpen && !composerMenuOpen)}
+      />
+      {showComposerTopDrawer && pendingUserInputs.length > 0 ? (
+        <div
+          data-chat-composer-top-drawer="true"
+          className="oc-composer-radius oc-composer-raised oc-composer-outline relative z-10 mb-2 w-full overflow-hidden bg-(--chat-composer-glass-surface) text-foreground after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit]"
+        >
+          <ComposerPendingUserInputPanel
+            pendingUserInputs={pendingUserInputs}
+            cwd={gitCwd ?? undefined}
+            threadRef={routeThreadRef}
+            disabled={!canOperateThread}
+            respondingRequestIds={
+              activePendingIsResponding && activePendingUserInput
+                ? [...respondingRequestIds, activePendingUserInput.requestId]
+                : respondingRequestIds
+            }
+            answers={activePendingDraftAnswers}
+            questionIndex={activePendingQuestionIndex}
+            onToggleOption={onSelectActivePendingUserInputOption}
+            onAdvance={onAdvanceActivePendingUserInput}
+            onDismiss={onDismissActivePendingUserInput}
+          />
+        </div>
+      ) : null}
       {showComposerAttachAction ? (
         <ComposerAttachInput
           ref={composerAttachInputRef}

@@ -1,7 +1,11 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@von/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../threads/ThreadHoverCard";
-import { ThreadTerminalStatusButton } from "../threads/ThreadStatusIndicators";
+import {
+  SmoothTerminalIcon,
+  ThreadTerminalStatusButton,
+  WorkingSquaresIcon,
+} from "../threads/ThreadStatusIndicators";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { formatWorktreePathForDisplay } from "../../utils/worktreeCleanup";
 import { contextMenuSourceOf } from "../../utils/contextMenuSource";
@@ -45,7 +49,6 @@ import {
   CheckIcon,
   CircleAlertIcon,
   CircleCheckIcon,
-  CircleDashedIcon,
   CircleDotDashedIcon,
   ClockIcon,
   FolderGit2Icon,
@@ -55,7 +58,6 @@ import {
   PinOffIcon,
   ShieldQuestionIcon,
   SquarePenIcon,
-  TerminalIcon,
   Undo2Icon,
   UserRoundIcon,
   XIcon,
@@ -401,10 +403,7 @@ function SidebarThreadTooltip({
         ) : null}
         {terminalStatus ? (
           <div className="flex min-w-0 items-center gap-2">
-            <TerminalIcon
-              aria-hidden
-              className={cn("size-3 shrink-0", terminalStatus.colorClass)}
-            />
+            <SmoothTerminalIcon className={cn("size-3 shrink-0", terminalStatus.colorClass)} />
             <div className="min-w-0 truncate text-foreground/75">
               {terminalProcessLabel(terminalProcessCount, m)}
             </div>
@@ -592,7 +591,7 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
 };
 
 const TOP_STATUS_ICONS = {
-  working: CircleDashedIcon,
+  working: WorkingSquaresIcon,
   waiting: CircleDotDashedIcon,
   input: MessageCircleQuestionIcon,
   request: UserRoundIcon,
@@ -823,6 +822,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     isActive: props.isActive,
     isSelected,
   });
+  const hideTopStatusLabel = status === "working" && thread.goal?.status !== "active";
   const topStatus =
     status === "preparing" || status === "working"
       ? {
@@ -1467,7 +1467,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                       )}
                     >
                       <TopStatusIcon icon={topStatus.icon} className="size-3" />
-                      {topStatus.label}
+                      {hideTopStatusLabel ? (
+                        <span className="sr-only">{topStatus.label}</span>
+                      ) : (
+                        topStatus.label
+                      )}
                     </span>
                   ) : (
                     <span className="text-xs">
@@ -1670,7 +1674,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                         {/* Not a live region: a collapsed sidebar is inert, so
                             BackgroundThreadAnnouncer and the open thread's
                             timeline speak status changes instead. */}
-                        {topStatus.label}
+                        {hideTopStatusLabel ? (
+                          <span className="sr-only">{topStatus.label}</span>
+                        ) : (
+                          topStatus.label
+                        )}
                         {status === "preparing" || status === "working" ? (
                           <span aria-hidden>
                             <WorkingDuration

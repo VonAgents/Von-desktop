@@ -1,9 +1,16 @@
 import { observeResize } from "~/lib/observeResize";
 import { shouldAnimateComposerRestingTransition } from "../../composer/composerFooterLayout";
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { prefersReducedMotion } from "../opencode/spring";
 
 const COMPOSER_RESTING_TRANSITION_CLEANUP_BUFFER_MS = 50;
 const COMPOSER_RESTING_TRANSITION_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
+const COMPOSER_SHRINK_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
+const COMPOSER_SHRINK_MIN_DELTA_PX = 18;
+const COMPOSER_SHRINK_MIN_DURATION_MS = 140;
+const COMPOSER_SHRINK_MAX_DURATION_MS = 200;
+const COMPOSER_SHRINK_MS_PER_PX = 0.75;
+const COMPOSER_WIDTH_STABLE_THRESHOLD_PX = 4;
 const COMPOSER_RESTING_CONTROLS_ARRIVAL_DRIFT_PX = 4;
 
 export function useComposerRestingTransition(
@@ -17,6 +24,8 @@ export function useComposerRestingTransition(
   const isCollapsedRef = useRef(isCollapsed);
   const previousCollapsedRef = useRef(isCollapsed);
   const previousHeightRef = useRef<number | null>(null);
+  const previousWidthRef = useRef<number | null>(null);
+  const shrinkAnimationActiveRef = useRef(false);
   const previousContentOffsetsRef = useRef<{
     promptFromTop: number | null;
     promptHeight: number | null;
@@ -37,6 +46,7 @@ export function useComposerRestingTransition(
   const contentAnimationsRef = useRef<Animation[]>([]);
   const stateChangeAnimationsRef = useRef<Animation[]>([]);
   const pinnedOverlayRef = useRef<HTMLElement | null>(null);
+  const shrinkingOverlayRef = useRef<HTMLElement | null>(null);
   const transitionCleanupTimeoutRef = useRef<number | null>(null);
   const transitionLayoutRequestRef = useRef(0);
   const hasCompletedInitialLayoutRef = useRef(false);
@@ -55,18 +65,99 @@ export function useComposerRestingTransition(
 
   const clearTransitionStyles = () => {
     const element = elementRef.current;
+    const surface = element?.querySelector<HTMLElement>('[data-chat-composer-surface="true"]');
     const footer = element?.querySelector<HTMLElement>('[data-chat-composer-footer="true"]');
     element?.style.removeProperty("overflow");
-    element
-      ?.querySelector<HTMLElement>('[data-chat-composer-surface="true"]')
-      ?.style.removeProperty("height");
+    element?.style.removeProperty("contain");
+    surface?.style.removeProperty("height");
+    surface?.style.removeProperty("position");
+    surface?.style.removeProperty("inset-inline");
+    surface?.style.removeProperty("bottom");
     footer?.style.removeProperty("position");
     footer?.style.removeProperty("top");
     footer?.style.removeProperty("bottom");
     footer?.style.removeProperty("left");
     footer?.style.removeProperty("right");
     footer?.style.removeProperty("height");
+    shrinkAnimationActiveRef.current = false;
+    const shrinkingOverlay = shrinkingOverlayRef.current;
+    shrinkingOverlayRef.current = null;
+    if (shrinkingOverlay) delete shrinkingOverlay.dataset.composerShrinking;
     clearOverlayPin();
+  };
+
+  /** Pins the inner surface at bottom:0 during shrink and defers overlay height publish until settle. */
+  const animateComposerShrink = (startHeight: number, nextHeight: number) => {
+    const element = elementRef.current;
+    const surface = element?.querySelector<HTMLElement>('[data-chat-composer-surface="true"]');
+    if (!element || !surface) return;
+    if (transitionCleanupTimeoutRef.current !== null) {
+      window.clearTimeout(transitionCleanupTimeoutRef.current);
+      transitionCleanupTimeoutRef.current = null;
+    }
+    animationRef.current?.cancel();
+    animationRef.current = null;
+    for (const animation of contentAnimationsRef.current) animation.cancel();
+    contentAnimationsRef.current = [];
+    for (const animation of stateChangeAnimationsRef.current) animation.cancel();
+    stateChangeAnimationsRef.current = [];
+    clearTransitionStyles();
+
+    const delta = startHeight - nextHeight;
+    if (delta < COMPOSER_SHRINK_MIN_DELTA_PX) {
+      animationTargetHeightRef.current = null;
+      return;
+    }
+    const overlay = element.closest<HTMLElement>('[data-chat-composer-overlay="true"]');
+    if (overlay) {
+      // Suppress ChatView's overlay ResizeObserver while height animates; publish once on settle.
+      overlay.dataset.composerShrinking = "true";
+      shrinkingOverlayRef.current = overlay;
+    }
+    const duration = Math.round(
+      Math.min(
+        COMPOSER_SHRINK_MAX_DURATION_MS,
+        Math.max(COMPOSER_SHRINK_MIN_DURATION_MS, delta * COMPOSER_SHRINK_MS_PER_PX),
+      ),
+    );
+    element.style.contain = "layout style";
+    element.style.overflow = "clip";
+    surface.style.position = "absolute";
+    surface.style.insetInline = "0";
+    surface.style.bottom = "0";
+    shrinkAnimationActiveRef.current = true;
+
+    const animation = element.animate(
+      [{ height: `${String(startHeight)}px` }, { height: `${String(nextHeight)}px` }],
+      {
+        duration,
+        easing: COMPOSER_SHRINK_EASING,
+        fill: "both",
+      },
+    );
+    animationRef.current = animation;
+    animationTargetHeightRef.current = nextHeight;
+
+    const finishShrink = () => {
+      if (animationRef.current !== animation) return;
+      if (transitionCleanupTimeoutRef.current !== null) {
+        window.clearTimeout(transitionCleanupTimeoutRef.current);
+        transitionCleanupTimeoutRef.current = null;
+      }
+      animationRef.current = null;
+      animationTargetHeightRef.current = null;
+      animation.cancel();
+      clearTransitionStyles();
+      const settledOverlayHeight = overlay?.getBoundingClientRect().height ?? null;
+      if (settledOverlayHeight !== null) {
+        onOverlayHeightChange(settledOverlayHeight);
+      }
+    };
+    void animation.finished.catch(() => undefined).then(finishShrink);
+    transitionCleanupTimeoutRef.current = window.setTimeout(
+      finishShrink,
+      duration + COMPOSER_RESTING_TRANSITION_CLEANUP_BUFFER_MS,
+    );
   };
 
   // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- mirrors the collapsed flag into a ref read by ResizeObserver callbacks and running animations
@@ -363,6 +454,7 @@ export function useComposerRestingTransition(
 
     previousCollapsedRef.current = nextIsCollapsed;
     previousHeightRef.current = nextHeight;
+    previousWidthRef.current = nextRect.width;
     previousContentOffsetsRef.current = {
       promptFromTop: nextPromptTop === null ? null : nextPromptTop - nextRect.top,
       promptHeight: nextPromptRect?.height ?? null,
@@ -398,44 +490,103 @@ export function useComposerRestingTransition(
     if (!element) return;
 
     const body = element.querySelector<HTMLElement>('[data-chat-composer-body="true"]');
-    return observeResize(body ? [element, body] : element, (entries) => {
-      if (animationRef.current) {
-        if (body && entries.some((entry) => entry.target === body)) {
-          transitionToCurrentGeometry(false);
+    return observeResize(
+      body ? [element, body] : element,
+      (entries) => {
+        if (animationRef.current) {
+          if (body && entries.some((entry) => entry.target === body)) {
+            if (shrinkAnimationActiveRef.current) {
+              // Cancel the shrink immediately when content changes (e.g. typing/pasting mid-shrink)
+              // so the composer never clips or lags behind new input.
+              const active = animationRef.current;
+              const currentHeight = element.getBoundingClientRect().height;
+              if (transitionCleanupTimeoutRef.current !== null) {
+                window.clearTimeout(transitionCleanupTimeoutRef.current);
+                transitionCleanupTimeoutRef.current = null;
+              }
+              animationRef.current = null;
+              animationTargetHeightRef.current = null;
+              active.cancel();
+              clearTransitionStyles();
+              const naturalRect = element.getBoundingClientRect();
+              const naturalHeight = naturalRect.height;
+              const prevWidth = previousWidthRef.current;
+              previousHeightRef.current = naturalHeight;
+              previousWidthRef.current = naturalRect.width;
+              if (
+                animationsActive &&
+                !prefersReducedMotion() &&
+                !isCollapsedRef.current &&
+                prevWidth !== null &&
+                Math.abs(naturalRect.width - prevWidth) < COMPOSER_WIDTH_STABLE_THRESHOLD_PX &&
+                currentHeight - naturalHeight >= COMPOSER_SHRINK_MIN_DELTA_PX
+              ) {
+                animateComposerShrink(currentHeight, naturalHeight);
+              }
+              return;
+            }
+            transitionToCurrentGeometry(false);
+          }
+          return;
         }
-        return;
-      }
-      const elementRect = element.getBoundingClientRect();
-      const visibleTransitionElement = (selector: string) =>
-        Array.from(element.querySelectorAll<HTMLElement>(selector)).find(
-          (candidate) => candidate.getClientRects().length > 0,
-        ) ?? null;
-      const promptRect = visibleTransitionElement(
-        '[data-composer-prompt-surface="true"], [data-chat-composer-transition-prompt="true"]',
-      )?.getBoundingClientRect();
-      const actionTop = visibleTransitionElement(
-        '[data-chat-composer-transition-actions="true"]',
-      )?.getBoundingClientRect().top;
-      const controlsRect = (
-        isCollapsedRef.current
-          ? restingControlsRef.current
-          : visibleTransitionElement('[data-chat-composer-controls="footer"]')
-      )?.getBoundingClientRect();
-      previousHeightRef.current = elementRect.height;
-      previousContentOffsetsRef.current = {
-        promptFromTop: promptRect === undefined ? null : promptRect.top - elementRect.top,
-        promptHeight: promptRect?.height ?? null,
-        actionFromBottom: actionTop === undefined ? null : elementRect.bottom - actionTop,
-        controlsFromBottom:
-          controlsRect === undefined ? null : elementRect.bottom - controlsRect.top,
-        controlsFromLeft: controlsRect === undefined ? null : controlsRect.left - elementRect.left,
-        surfaceBottomInset:
-          (element
-            .closest<HTMLElement>('[data-chat-composer-overlay="true"]')
-            ?.getBoundingClientRect().bottom ?? elementRect.bottom) - elementRect.bottom,
-      };
-    });
-  }, [restingControlsRef, transitionToCurrentGeometry]);
+        const elementRect = element.getBoundingClientRect();
+        const prevHeight = previousHeightRef.current;
+        const prevWidth = previousWidthRef.current;
+        const shouldShrinkSmoothly =
+          hasCompletedInitialLayoutRef.current &&
+          animationsActive &&
+          !prefersReducedMotion() &&
+          !isCollapsedRef.current &&
+          prevHeight !== null &&
+          prevWidth !== null &&
+          Math.abs(elementRect.width - prevWidth) < COMPOSER_WIDTH_STABLE_THRESHOLD_PX &&
+          prevHeight - elementRect.height >= COMPOSER_SHRINK_MIN_DELTA_PX;
+        if (shouldShrinkSmoothly) {
+          previousHeightRef.current = elementRect.height;
+          previousWidthRef.current = elementRect.width;
+          animateComposerShrink(prevHeight, elementRect.height);
+          return;
+        }
+        const visibleTransitionElement = (selector: string) =>
+          Array.from(element.querySelectorAll<HTMLElement>(selector)).find(
+            (candidate) => candidate.getClientRects().length > 0,
+          ) ?? null;
+        const promptRect = visibleTransitionElement(
+          '[data-composer-prompt-surface="true"], [data-chat-composer-transition-prompt="true"]',
+        )?.getBoundingClientRect();
+        const actionTop = visibleTransitionElement(
+          '[data-chat-composer-transition-actions="true"]',
+        )?.getBoundingClientRect().top;
+        const controlsRect = (
+          isCollapsedRef.current
+            ? restingControlsRef.current
+            : visibleTransitionElement('[data-chat-composer-controls="footer"]')
+        )?.getBoundingClientRect();
+        previousHeightRef.current = elementRect.height;
+        previousWidthRef.current = elementRect.width;
+        previousContentOffsetsRef.current = {
+          promptFromTop: promptRect === undefined ? null : promptRect.top - elementRect.top,
+          promptHeight: promptRect?.height ?? null,
+          actionFromBottom: actionTop === undefined ? null : elementRect.bottom - actionTop,
+          controlsFromBottom:
+            controlsRect === undefined ? null : elementRect.bottom - controlsRect.top,
+          controlsFromLeft:
+            controlsRect === undefined ? null : controlsRect.left - elementRect.left,
+          surfaceBottomInset:
+            (element
+              .closest<HTMLElement>('[data-chat-composer-overlay="true"]')
+              ?.getBoundingClientRect().bottom ?? elementRect.bottom) - elementRect.bottom,
+        };
+      },
+      { flush: false },
+    );
+  }, [
+    animateComposerShrink,
+    animationsActive,
+    clearTransitionStyles,
+    restingControlsRef,
+    transitionToCurrentGeometry,
+  ]);
 
   // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- clears the cleanup timer, cancels Web Animations and strips inline transition styles on unmount
   useEffect(() => {

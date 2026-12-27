@@ -200,7 +200,7 @@ export function WorkLogDetails({
       }
     };
     pin();
-    return observeResize([scroller, ...Array.from(scroller.children)], pin);
+    return observeResize([scroller, ...Array.from(scroller.children)], pin, { flush: false });
   }, [followLive, closing]);
   const body = (
     <div

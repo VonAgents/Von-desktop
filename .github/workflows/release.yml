@@ -86,6 +86,14 @@ jobs:
           --target ${{ matrix.target }}
           --arch ${{ matrix.arch }}
 
+      - name: Build Windows web bootstrapper
+        if: matrix.platform == 'win'
+        shell: bash
+        env:
+          DECKCODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/build-windows-bootstrapper.ts --arch ${{ matrix.arch }}
+
       - name: Upload installers and update manifests
         uses: actions/upload-artifact@v4
         with:

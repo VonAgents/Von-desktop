@@ -16,6 +16,12 @@ let stream;
 let audio;
 let options;
 let nativeStreaming;
+let livePreview;
+let lastPreviewAtSamples;
+let lastPreviewVoicedSamples;
+let previewStepSamples;
+let previewChunkStart;
+let previewText;
 let useVad;
 let scored;
 let revision;
@@ -41,6 +47,12 @@ const begin = async (message, live) => {
   resetAsr();
   options = message.options;
   nativeStreaming = live && model.capabilities.supportsStreaming;
+  livePreview = live && !nativeStreaming;
+  lastPreviewAtSamples = 0;
+  lastPreviewVoicedSamples = 0;
+  previewStepSamples = 8000;
+  previewChunkStart = 0;
+  previewText = "";
   texts = [];
   scored = revision = 0;
   heardAudio = false;
@@ -91,7 +103,45 @@ const decode = async (final) => {
       }
     } else {
       await transcribe(pcm);
+      previewText = "";
+      previewChunkStart = audio.uncommittedFrom();
+      lastPreviewAtSamples = audio.samples();
+      lastPreviewVoicedSamples = 0;
+      previewStepSamples = 8000;
       preview = { committed: texts.join(" ").trim(), tentative: "" };
+    }
+  }
+  if (!final && livePreview) {
+    const chunkStart = audio.uncommittedFrom();
+    if (chunkStart !== previewChunkStart) {
+      previewChunkStart = chunkStart;
+      previewText = "";
+      lastPreviewAtSamples = chunkStart;
+      lastPreviewVoicedSamples = 0;
+      previewStepSamples = 8000;
+    }
+    const samples = audio.samples();
+    if (samples - lastPreviewAtSamples >= previewStepSamples) {
+      const tailPcm = audio.tail();
+      // Wait for at least 0.8s of voiced speech and skip unchanged pauses to reduce Whisper Tiny hallucinations.
+      if (tailPcm.length >= 12800 && tailPcm.length !== lastPreviewVoicedSamples) {
+        const startedAt = Date.now();
+        lastPreviewAtSamples = samples;
+        lastPreviewVoicedSamples = tailPcm.length;
+        try {
+          const result = await model.transcribe(tailPcm, options);
+          const elapsedMs = Date.now() - startedAt;
+          // Adapt refresh cadence for slower models while keeping tiny models near 0.5s live.
+          previewStepSamples = Math.max(8000, Math.round(16000 * Math.min(6, (elapsedMs * 2.2) / 1000)));
+          const nextText = (result.text ?? "").trim();
+          if (nextText !== previewText) {
+            previewText = nextText;
+            preview = { committed: texts.join(" ").trim(), tentative: previewText };
+          }
+        } catch {
+          previewStepSamples = Math.max(previewStepSamples, 24000);
+        }
+      }
     }
   }
   return preview;
@@ -125,6 +175,11 @@ const feed = async (pcm, final = false) => {
     resetAsr();
     texts = [];
     heardAudio = false;
+    lastPreviewAtSamples = 0;
+    lastPreviewVoicedSamples = 0;
+    previewStepSamples = 8000;
+    previewChunkStart = 0;
+    previewText = "";
     audio = newAudio(false);
     audio.append(raw);
     scored = final ? Math.ceil(raw.length / 512) : Math.floor(raw.length / 512);

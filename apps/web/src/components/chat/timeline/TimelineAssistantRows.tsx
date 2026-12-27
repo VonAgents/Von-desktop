@@ -65,6 +65,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             threadRef={ctx.threadRef ?? undefined}
             isStreaming={Boolean(row.message.streaming)}
             streamingId={row.message.id}
+            animateArrival={ctx.freshAssistantMessageIds?.has(row.message.id) === true}
             lineBreaks={
               row.message.streaming ? true : shouldPreserveAssistantLineBreaks(messageText)
             }

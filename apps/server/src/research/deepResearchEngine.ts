@@ -57,7 +57,7 @@ export interface DeepResearchRunOptions {
   readonly onProgress?: (event: ResearchProgressEvent) => void;
   readonly safeFetchOptions?: SafeFetchOptions;
   readonly enablePlaywrightFallback?: boolean;
-  /** Optional custom search function for deterministic testing or 9Router overrides. */
+  /** Optional custom search function for deterministic testing or custom search overrides. */
   readonly searchImpl?: (query: string) => Promise<ReadonlyArray<RawSearchResult>>;
   /** Optional custom page fetcher for deterministic testing. */
   readonly fetchPageImpl?: (url: string) => Promise<ExtractedPage>;

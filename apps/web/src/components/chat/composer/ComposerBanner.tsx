@@ -58,11 +58,9 @@ function Surface({
         variantColors[variant],
         detached
           ? "oc-banner-surface-detached [--chat-composer-attachment-overlap:0px]"
-          : // Bleed the mask 1px past the seam to cover Chromium's fractional-pixel backdrop loss.
-            "oc-banner-surface-attached [--chat-composer-attachment-overlap:calc(1rem+1px)] before:mask-t-from-transparent before:mask-t-from-4 before:mask-t-to-black before:mask-t-to-4",
+          : "oc-banner-surface-attached [--chat-composer-attachment-overlap:calc(1rem+1px)]",
         "before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:border before:border-(--chat-composer-attached-outline)",
-        "before:bg-(--chat-composer-attached-surface)/(--glass-opacity) before:backdrop-blur-(--glass-blur) before:backdrop-saturate-(--glass-saturation)",
-        "not-supports-[((backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px)))]:before:bg-(--chat-composer-attached-surface)",
+        "before:bg-(--chat-composer-attached-surface)",
         className,
       )}
       {...props}

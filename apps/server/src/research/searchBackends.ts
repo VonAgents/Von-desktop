@@ -20,8 +20,7 @@ export interface SearchBackendParams {
 }
 
 /**
- * Unified SSRF-safe search backend supporting `nine_router` (/v1/search),
- * `tavily`, `brave`, `exa`, and `searxng`.
+ * Unified SSRF-safe search backend supporting `tavily`, `brave`, `exa`, and `searxng`.
  */
 export async function searchWebBackend(
   params: SearchBackendParams,
@@ -35,45 +34,6 @@ export async function searchWebBackend(
     ...(params.signal ? { signal: params.signal } : {}),
     ...params.safeFetchOptions,
   };
-
-  if (params.provider === "nine_router") {
-    const base = params.endpoint?.trim();
-    if (!base) {
-      throw new Error("9Router endpoint is not configured.");
-    }
-    const url = new URL("/v1/search", base).toString();
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (params.apiKey) headers.Authorization = `Bearer ${params.apiKey}`;
-    const res = await safeFetch(url, {
-      ...fetchOpts,
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        query: params.query,
-        max_results: maxResults,
-        max_characters: maxCharacters,
-      }),
-    });
-    if (!res.ok) throw new Error(`9Router search failed (${res.status}).`);
-    const data = JSON.parse(new TextDecoder().decode(res.body)) as {
-      results?: Array<{
-        title?: string;
-        url?: string;
-        snippet?: string;
-        content?: string;
-        published_date?: string;
-        publishedDate?: string;
-      }>;
-    };
-    return (data.results ?? []).slice(0, maxResults).map((r) => ({
-      title: r.title ?? r.url ?? "Untitled",
-      url: r.url ?? "",
-      snippet: (r.content ?? r.snippet ?? "").slice(0, maxCharacters),
-      ...((r.published_date ?? r.publishedDate)
-        ? { publishedDate: r.published_date ?? r.publishedDate }
-        : {}),
-    }));
-  }
 
   if (params.provider === "tavily") {
     if (!params.apiKey) throw new Error("Tavily API key is missing.");
@@ -199,50 +159,4 @@ export async function searchWebBackend(
   }
 
   return [];
-}
-
-/**
- * Optional 9Router `/v1/web/fetch` proxy helper when `nativeAiLoopEnabled` is on.
- */
-export async function fetchViaNineRouter(params: {
-  readonly endpoint: string;
-  readonly apiKey: string | null;
-  readonly url: string;
-  readonly signal?: AbortSignal;
-  readonly safeFetchOptions?: SafeFetchOptions;
-}): Promise<{
-  readonly text: string;
-  readonly title?: string;
-  readonly contentType?: string;
-} | null> {
-  try {
-    const fetchUrl = new URL("/v1/web/fetch", params.endpoint).toString();
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (params.apiKey) headers.Authorization = `Bearer ${params.apiKey}`;
-    const res = await safeFetch(fetchUrl, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ url: params.url }),
-      timeoutMs: 12_000,
-      maxBytes: 5 * 1024 * 1024,
-      ...(params.signal ? { signal: params.signal } : {}),
-      ...params.safeFetchOptions,
-    });
-    if (!res.ok) return null;
-    const data = JSON.parse(new TextDecoder().decode(res.body)) as {
-      text?: string;
-      content?: string;
-      title?: string;
-      content_type?: string;
-    };
-    const text = data.text ?? data.content ?? "";
-    if (!text) return null;
-    return {
-      text,
-      ...(data.title ? { title: data.title } : {}),
-      ...(data.content_type ? { contentType: data.content_type } : {}),
-    };
-  } catch {
-    return null;
-  }
 }

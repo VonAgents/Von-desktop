@@ -42,14 +42,7 @@ const SEARCH_PROVIDER_KEY = "research.searchProvider";
 const SEARCH_ENDPOINT_KEY = "research.searchEndpoint";
 const SEARCH_API_KEY_PREFIX = "research.apiKey.";
 
-const SearchProviderSchema = Schema.Literals([
-  "nine_router",
-  "tavily",
-  "brave",
-  "exa",
-  "searxng",
-  "provider",
-]);
+const SearchProviderSchema = Schema.Literals(["tavily", "brave", "exa", "searxng", "provider"]);
 const decodeSearchProvider = Schema.decodeUnknownEffect(SearchProviderSchema);
 
 export class ResearchService extends Context.Service<
@@ -178,13 +171,10 @@ export const make = Effect.gen(function* () {
       : null;
     const endpoint = yield* readSetting(SEARCH_ENDPOINT_KEY);
     const apiKey = provider ? yield* readSetting(`${SEARCH_API_KEY_PREFIX}${provider}`) : null;
-    const nativeAiLoopRaw = yield* readSetting("nine_router.nativeAiLoopEnabled");
-    const nativeAiLoopEnabled = nativeAiLoopRaw === "1" || nativeAiLoopRaw === "true";
     return {
-      provider: provider ?? (nativeAiLoopEnabled ? "nine_router" : null),
+      provider,
       ...(endpoint ? { endpoint } : {}),
       hasKey: Boolean(apiKey && apiKey.length > 0),
-      nativeAiLoopEnabled,
     };
   }, mapError("getSearchConfig"));
 
@@ -212,15 +202,9 @@ export const make = Effect.gen(function* () {
     const storedEndpoint = yield* readSetting(SEARCH_ENDPOINT_KEY);
     const endpoint = input.endpoint?.trim() || storedEndpoint;
 
-    if (input.provider === "searxng" || input.provider === "nine_router") {
+    if (input.provider === "searxng") {
       if (!endpoint) {
-        return {
-          ok: false,
-          message:
-            input.provider === "nine_router"
-              ? "Configure the 9Router endpoint URL to test."
-              : "Enter a SearXNG endpoint URL to test.",
-        };
+        return { ok: false, message: "Enter a SearXNG endpoint URL to test." };
       }
     } else if (!apiKey) {
       return { ok: false, message: "Enter an API key to test." };
@@ -289,7 +273,7 @@ export const make = Effect.gen(function* () {
       };
     }
 
-    const provider = config.provider ?? "nine_router";
+    const provider = config.provider ?? "provider";
     const apiKey = yield* readSetting(`${SEARCH_API_KEY_PREFIX}${provider}`);
     const endpoint = config.endpoint ?? null;
     const depth: ResearchDepth = input.depth ?? "deep";

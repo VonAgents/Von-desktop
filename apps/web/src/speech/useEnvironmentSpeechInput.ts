@@ -404,7 +404,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         await session.start(createTarget());
         return;
       }
-      // Download the lightweight built-in model once without showing a setup dialog.
+      // Download the default built-in model once without showing a setup dialog.
       const modelId = choice.model.id;
       setSetup({
         ...INITIAL_SETUP,
@@ -416,7 +416,11 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       toastManager.add({
         type: "info",
         title: m(msg("Setting up built-in voice")),
-        description: m(msg("One-time tiny download (46 MB). Recording will start automatically.")),
+        description: m(
+          msg("One-time download ({sizeMb} MB). Recording will start automatically.", {
+            sizeMb: Math.round(choice.model.size / 1024 / 1024),
+          }),
+        ),
       });
       try {
         const downloaded = await runEnvironmentSpeech(

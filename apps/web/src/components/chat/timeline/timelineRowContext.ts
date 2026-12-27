@@ -73,6 +73,8 @@ export interface TimelineRowSharedState {
   ) => void;
   /** Message IDs currently animating out during an optimistic revert. */
   exitingMessageIds?: ReadonlySet<MessageId>;
+  /** Brand-new assistant message IDs that arrived after the thread loaded. */
+  freshAssistantMessageIds?: ReadonlySet<MessageId>;
   /** Optional ID of the newest visible user message (shows Undo vs Revert to here). */
   latestUserMessageId?: MessageId | null;
   onUseArtifactTemplate: (template: CodexArtifactTemplate) => void;

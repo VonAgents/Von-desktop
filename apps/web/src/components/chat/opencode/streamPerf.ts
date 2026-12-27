@@ -7,12 +7,12 @@
 
 export type StreamPerfTier = "full" | "constrained";
 
-const FULL_COMMIT_INTERVAL_MS = 32;
-const CONSTRAINED_COMMIT_INTERVAL_MS = 56;
+const FULL_COMMIT_INTERVAL_MS = 28;
+const CONSTRAINED_COMMIT_INTERVAL_MS = 48;
 const MAX_SAMPLE_MS = 250;
 const SLOW_EMA_THRESHOLD_MS = 24;
 const FAST_EMA_THRESHOLD_MS = 15;
-const SLOW_STREAK_TO_DEGRADE = 8;
+const SLOW_STREAK_TO_DEGRADE = 6;
 const FAST_STREAK_TO_RECOVER = 24;
 const EMA_ALPHA = 0.15;
 
@@ -22,6 +22,13 @@ let slowStreak = 0;
 let fastStreak = 0;
 
 function initialTier(): StreamPerfTier {
+  if (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-transparency: reduce)").matches
+  ) {
+    return "constrained";
+  }
   if (typeof navigator !== "undefined" && typeof navigator.hardwareConcurrency === "number") {
     if (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 2) {
       return "constrained";

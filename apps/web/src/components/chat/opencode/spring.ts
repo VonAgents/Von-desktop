@@ -70,19 +70,27 @@ export const OC_TIMING = {
   COPY_SHOW_MS: 2000,
   COPY_FROM_SCALE: 0.7,
   /** Adaptive Drip streaming pacing constants (seconds / bytes). */
-  DRIP_DRAIN_S: 0.09,
-  DRIP_STALL_SNAP_S: 0.25,
+  DRIP_MIN_RATE_CPS: 105,
+  DRIP_LIVE_SOFT_CAP_CPS: 400,
+  DRIP_LIVE_HARD_CAP_CPS: 1400,
+  DRIP_BACKLOG_ACCEL_CHARS: 1800,
+  DRIP_DRAIN_MIN_S: 0.36,
+  DRIP_DRAIN_MAX_S: 1.05,
+  DRIP_DRAIN_MS_PER_CHAR: 1.5,
+  DRIP_STALL_SNAP_S: 0.9,
   DRIP_TABLE_HOLD_S: 0.18,
   DRIP_MAX_STREAM_DT_S: 0.14,
   DRIP_MAX_BOUNDARY_WAIT_S: 0.12,
-  /** OpenCode default per-word ink fade duration (`experiments.rs:17`). */
-  DRIP_WORD_FADE_S: 0.18,
+  /** Velvety streaming ink fade duration so every phrase dissolves smoothly into view. */
+  DRIP_WORD_FADE_S: 0.38,
+  /** Hold the inking tail past the final chunk's fade completion. */
+  DRIP_INK_TAIL_PAD_S: 0.08,
+  /** Hard cap on concurrent fading chunk spans in the DOM (covers 460ms at ~36–60 Hz). */
+  DRIP_MAX_ACTIVE_CHUNKS: 32,
   /** Vertical bottom edge feather height while streaming (`experiments.rs:12`). */
   STREAM_FEATHER_PX: 14,
   /** Timeline fade distance above the composer (`knobs.rs:52`). */
   COMPOSER_FADE_PX: 20,
-  /** Initial length above which a freshly mounted stream opens at end without re-dripping (`drip.rs:191`). */
-  DRIP_SEED_MAX_LEN: 256,
   /** Incomplete table row byte threshold before releasing early (`snap.rs:32`). */
   DRIP_TABLE_LONG_ROW_BYTES: 280,
   /** Message arrival glow curve constants (`knobs.rs:56-60`). */

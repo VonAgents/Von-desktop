@@ -10,7 +10,6 @@ interface Subscription {
 
 interface Target {
   readonly subscriptions: Set<Subscription>;
-  waiting: Set<Subscription> | null;
   last: ResizeObserverEntry | null;
 }
 
@@ -22,20 +21,8 @@ function deliver(entries: readonly ResizeObserverEntry[]) {
   for (const entry of entries) {
     const target = targets.get(entry.target);
     if (!target) continue;
-    let recipients = target.subscriptions;
-    if (target.waiting) {
-      // Re-observing for a new subscriber redelivers an unchanged size to everyone else too.
-      const previous = target.last?.contentRect;
-      if (
-        previous?.width === entry.contentRect.width &&
-        previous.height === entry.contentRect.height
-      ) {
-        recipients = target.waiting;
-      }
-      target.waiting = null;
-    }
     target.last = entry;
-    for (const subscription of recipients) {
+    for (const subscription of target.subscriptions) {
       const batch = batches.get(subscription);
       if (batch) batch.push(entry);
       else batches.set(subscription, [entry]);
@@ -78,15 +65,25 @@ export function observeResize(
   for (const element of observed) {
     const target = targets.get(element);
     if (!target) {
-      targets.set(element, { subscriptions: new Set([subscription]), waiting: null, last: null });
+      targets.set(element, { subscriptions: new Set([subscription]), last: null });
       shared.observe(element);
       continue;
     }
     target.subscriptions.add(subscription);
-    if (!target.last) continue;
-    (target.waiting ??= new Set()).add(subscription);
-    shared.unobserve(element);
-    shared.observe(element);
+    const known = target.last;
+    if (!known) continue;
+    // Deliver the already-known size on a microtask instead of re-observing the node,
+    // which would force a redundant layout notification for every existing subscriber.
+    queueMicrotask(() => {
+      if (!subscription.active) return;
+      try {
+        subscription.callback([known]);
+      } catch (error) {
+        queueMicrotask(() => {
+          throw error;
+        });
+      }
+    });
   }
   return () => {
     if (!subscription.active) return;
@@ -94,7 +91,6 @@ export function observeResize(
     const unobserved = observed.filter((element) => {
       const target = targets.get(element);
       if (!target?.subscriptions.delete(subscription)) return false;
-      target.waiting?.delete(subscription);
       return target.subscriptions.size === 0 && targets.delete(element);
     });
     if (targets.size > 0) {

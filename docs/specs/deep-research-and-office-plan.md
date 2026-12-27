@@ -1,6 +1,6 @@
 # Deep Web Research & Real Office Work — Implementation Plan
 
-**Status:** Draft (ready to execute after `9router-opencode-loop-ship-plan.md` lands)
+**Status:** Draft
 **Goal:** Turn Von Desktop's existing research and Office file starters into **one cohesive, bulletproof, zero-noise work suite** that beats ChatGPT Desktop and Claude Desktop — featuring **long-horizon, thoroughly audited Deep Web Research** (takes real time, digs deep, refuses to guess) flowing directly into **real, in-chat editable Word, Excel, PowerPoint, and Markdown files**.
 **Design rule:** **No new top-level tabs, no extra dashboards, no settings sprawl.** Every capability upgrades the existing chat, existing `ResearchSourcesPanel`, existing `DocumentToolkit` MCP tools, and existing `WordDocument` / `Spreadsheet` / `Presentation` preview panes.
 
@@ -42,10 +42,10 @@
 ## 2. Locked Scope & UX Decisions
 
 1. **Zero-noise UI & reuse existing triggers:** No new sidebar routes, no new buttons, and no standalone "Research Center" / "Office Studio" apps. Entry points strictly reuse what already exists:
-   - **Existing `+` menu → rename `Research` to `Deep research`** (`apps/web/src/components/chat/composer/ComposerAttachmentStrip.tsx:803-818`, keeping the globe icon and `On` badge) and **existing `/research` slash command** (`useComposerMenuItems.ts:275-280`, `ChatComposer.tsx:1189-1199`) — **rename to `/deep research`** (no dash; keep `/research` as an alias so old habits still work) and rewire directly to the hardened 8-stage `deep` engine (plus automatic MCP tool use when `@von/opencode-loop` runs).
+   - **Existing `+` menu → rename `Research` to `Deep research`** (`apps/web/src/components/chat/composer/ComposerAttachmentStrip.tsx:803-818`, keeping the globe icon and `On` badge) and **existing `/research` slash command** (`useComposerMenuItems.ts:275-280`, `ChatComposer.tsx:1189-1199`) — **rename to `/deep research`** (no dash; keep `/research` as an alias so old habits still work) and rewire directly to the hardened 8-stage `deep` engine (plus automatic MCP tool use).
    - The existing `ResearchSourcesPanel` (compact progress line + expandable passage citations + real Export/Save action).
    - The existing `InlineDocumentCanvas` / Office preview pane (BetterOffice live editors + subtle toolbar on Edit + Undo).
-2. **Works with all providers (paid, free, local):** When `nativeAiLoopEnabled` is on, Deep Research uses the active **9Router** endpoint for `websearch`/`webfetch` and model calls (no extra Tavily/Brave/Exa key required when a router search provider is available). When off, or if the user configures Tavily/Brave/Exa/SearXNG, those backends remain supported transparently.
+2. **Works with all providers (paid, free, local):** Deep Research uses the configured Tavily/Brave/Exa/SearXNG search backend transparently, alongside each model provider's native search when supported.
 3. **Never silently destroy user files:** Every edit to an existing `.docx`, `.xlsx`, or `.pptx` creates a lightweight **revision backup** inside Von's state/checkpoint store _before_ writing, enabling instant one-click Undo.
 4. **Never pass untrusted web/doc text as instructions:** Preserve and extend `inspectUntrustedWebContent` across fetched web pages, PDFs, and Office docs so prompt-injection text is labeled and isolated from tool execution.
 5. **Preserve formatting first:** Prefer surgical OOXML/object patching (`exceljs` load→mutate→save, `jszip`+`saxes` targeted XML edits) over destructive rebuilds. When an edit cannot preserve a structure safely, return a clear warning before modifying.
@@ -67,12 +67,12 @@
 ## 4. Target Architecture
 
 ```text
-Chat Thread / @von/opencode-loop / Legacy Drivers
+Chat Thread / Provider Drivers
               │
               ▼
    MCP Toolkits (provider-agnostic)
    ├─ research_web / read_url        ──► ResearchService v2
-   │                                     ├─ Search backends (9Router / Tavily / Brave / Exa / SearXNG)
+   │                                     ├─ Search backends (Tavily / Brave / Exa / SearXNG)
    │                                     ├─ Page fetcher (SSRF-safe HTTP + Readability + PDF extract + optional Playwright fallback)
    │                                     ├─ Multi-round loop (plan → search → read → gap check → follow-up → verify)
    │                                     └─ Claim-passage verifier (dates, quotes, conflicts)
@@ -118,7 +118,6 @@ In-Chat Document Canvas (`InlineDocumentCanvas.tsx` → `DocumentViewer.tsx`) & 
    - Block loopback/private/link-local IPs (`127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `::1`, `fc00::/7`), re-validate after redirects.
    - Allow `http:`/`https:` only; enforce timeout (e.g. 12s), max response bytes (e.g. 5 MB), content-type sniffing (HTML, plain text, Markdown, PDF), and per-domain rate throttling.
 3. Extend `packages/core/contracts/src/research.ts`:
-   - Add `"nine_router"` to `SearchProviderKind` (auto-selected when `nativeAiLoopEnabled` is on and no custom search key overrides it).
    - Add `ResearchDepth`: `"quick" | "standard" | "deep"` (with `deep` explicitly designed for long-horizon 8–20+ min bulletproof runs — high round/page/token budgets and mandatory audit gates).
    - Add `ResearchRubricItem`: `{ id, question, requiredEvidence: "primary" | "quantitative" | "comparative" | "general", minIndependentSources: number, status: "open" | "partial" | "satisfied" | "unverified_gap", gapNote?: string }`.
    - Extend `ResearchSource` with `fetchedFullText: boolean`, `publishedDate?: string`, `retrievedAt: string`, `wordCount: number`, `authorityScore: number` (`0..1`), `sourceTier: "primary" | "official" | "academic" | "reputable_press" | "secondary" | "low_trust"`, `discoveredVia: "search" | "citation_chase" | "local"`, `parentSourceIndex?: number`, `contentType: "html" | "pdf" | "text" | "local"`, `passages: Array<{ id, text, heading?, page? }>`, and optional `localLocator` (`filePath`, `page`, `slide`, `sheet`, `row`).
@@ -149,7 +148,7 @@ In-Chat Document Canvas (`InlineDocumentCanvas.tsx` → `DocumentViewer.tsx`) & 
 
 ### Phase 1 — Hardened, Long-Horizon Deep Web Research (`ResearchService` v2)
 
-**Goal:** Replace the shallow 5-snippet stub in `apps/server/src/research/ResearchService.ts` with a **deliberate, exhaustive, crash-safe research engine** that _takes its time_ to dig deeply, hunts down primary sources, actively tries to disprove its own draft, verifies every claim/number/quote word-for-word, and delivers a **bulletproof, publication-grade report** — working automatically via **9Router** (plus existing Tavily/Brave/Exa/SearXNG) and saving real files on disk.
+**Goal:** Replace the shallow 5-snippet stub in `apps/server/src/research/ResearchService.ts` with a **deliberate, exhaustive, crash-safe research engine** that _takes its time_ to dig deeply, hunts down primary sources, actively tries to disprove its own draft, verifies every claim/number/quote word-for-word, and delivers a **bulletproof, publication-grade report** — working through the configured search backends (Tavily/Brave/Exa/SearXNG) and saving real files on disk.
 
 #### Depth Profiles (No Rushing in Deep Mode)
 
@@ -175,7 +174,7 @@ _(Users can also pause, resume, or stop a long run at any point — or click "Fi
      - Recent updates & corrections (year-scoped)
    - Track a normalized/semantic query ledger in SQLite so follow-up rounds never waste time repeating covered angles.
 3. **Stage 3 — Broad Parallel Retrieval & Source Authority Scoring (`searchBackends.ts` + `sourceScorer.ts`):**
-   - Unified backends: **`nine_router`** (`/v1/search` + `/v1/web/fetch`, zero extra API keys when `nativeAiLoopEnabled` is on), plus `tavily`, `brave`, `exa` (`maxCharacters: 4000–8000`, `maxResults: 10–15`), and `searxng`.
+   - Unified backends: `tavily`, `brave`, `exa` (`maxCharacters: 4000–8000`, `maxResults: 10–15`), and `searxng`.
    - Deduplicate by canonical URL (strip tracking params, normalize anchors/trailing slashes) and enforce **domain diversity** (max 2–3 pages per domain per round unless the question explicitly targets one site).
    - Score every candidate before fetching:
      - **Tier 1 (`primary` / `official` / `academic`):** official docs, gov/standards bodies, peer-reviewed papers, SEC/regulatory filings, original GitHub repos/release notes, vendor pricing pages.
@@ -194,7 +193,7 @@ _(Users can also pause, resume, or stop a long run at any point — or click "Fi
      - Which rubric items still have `< minIndependentSources`?
      - Which claims rely **only** on Tier 3 secondary sources instead of primary docs?
      - Which numbers, dates, or definitions are vague, undated, or missing?
-   - Spawn parallel sub-research tasks (reusing `@von/opencode-loop`'s bounded concurrency pattern when active, or an internal 4-worker queue with rate limiting) to close the highest-priority gaps first.
+   - Spawn parallel sub-research tasks (using an internal 4-worker queue with rate limiting) to close the highest-priority gaps first.
    - **No premature stopping:** in `deep` mode, synthesis is **blocked** until either (a) every rubric item reaches `satisfied`, OR (b) explicit budgets (max rounds / max pages / max wall-clock time / max tokens) are exhausted — in which case every remaining gap is logged as `unverified_gap` and **explicitly disclosed** in the final report.
 6. **Stage 6 — Adversarial Counter-Evidence & Contradiction Reconciliation Pass:**
    - Dedicated round whose _only job_ is to **try to break the draft conclusions**: search for counter-arguments, failed replications, outages, hidden fees, security incidents, deprecated features, methodology flaws, and dissenting experts.
@@ -238,9 +237,9 @@ _(Users can also pause, resume, or stop a long run at any point — or click "Fi
    - `apps/web/src/components/chat/workspace/ChatComposer.tsx:1189-1199`: match `/^\/(?:deep\s+research|research)(?:\s+|$)/i` (so `/research` remains a working alias), insert `"/deep research "` on toggle, and dispatch straight into the hardened **`deep` mode** pipeline (`depth: "deep"` by default — no cluttered mode picker required!).
    - `packages/core/shared/src/composerTrigger.ts:118-133` (+ inline slash-chip tokenizer): handle the two-word `/deep research` prefix cleanly (since `detectComposerTrigger` currently stops at whitespace) so typing `/deep` still matches the menu item and inserting `/deep research ` renders as one clean slash chip without breaking path detection.
    - `apps/web/src/components/research/researchState.ts`: rewire `researchBuildPlan` / `researchExecute` calls to the new checkpointed `deepResearchEngine` RPCs with live progress, pause, resume, finish-early, and cancel support.
-   - `apps/web/src/components/settings/projects/SearchProviderSettingsPanel`: automatically show `Built-in router (no API key needed)` as the default when `nativeAiLoopEnabled` is on, while preserving Tavily/Brave/Exa/SearXNG overrides.
+   - `apps/web/src/components/settings/projects/SearchProviderSettingsPanel`: keep Tavily/Brave/Exa/SearXNG and provider-native search options with their existing overrides.
 5. **Expose as MCP tool (`apps/server/src/mcp/toolkits/research/`):**
-   - Add `research_web` (depth: `quick` | `standard` | `deep`, defaulting to `deep` for user-triggered `/deep research` runs, scope: `web` | `local` | `both`, optional `folderPath`, optional `maxMinutes`), `read_url`, and `get_research_status` tools so **every** provider — including `@von/opencode-loop`, Claude, Codex, and free/local 9Router models — gets bulletproof Deep Research natively inside chat.
+   - Add `research_web` (depth: `quick` | `standard` | `deep`, defaulting to `deep` for user-triggered `/deep research` runs, scope: `web` | `local` | `both`, optional `folderPath`, optional `maxMinutes`), `read_url`, and `get_research_status` tools so **every** provider — including Claude, Codex, and local models — gets bulletproof Deep Research natively inside chat.
    - Keep existing `WS_METHODS.research*` RPCs working and add `research.getRun`, `research.pause`, `research.resume`, `research.finishEarly`, and live progress subscription.
 6. **Minimal, calm UI upgrade (`ResearchSourcesPanel.tsx`):**
    - Stays compact and inline right inside the chat message — zero extra tabs:
@@ -256,7 +255,7 @@ _(Users can also pause, resume, or stop a long run at any point — or click "Fi
 - [ ] Quote verification catches a fabricated quote and triggers repair; numeric inconsistency check catches a mismatch between summary and table.
 - [ ] Simulated process restart / transient 429 mid-run resumes cleanly from SQLite checkpoint without re-fetching already-stored pages.
 - [ ] `Finish early` produces an audited report disclosing unverified rubric gaps honestly.
-- [ ] Works through 9Router with zero external search API key, and falls back cleanly to configured Tavily/Brave/Exa/SearXNG.
+- [ ] Works through configured Tavily/Brave/Exa/SearXNG backends and provider-native search.
 - [ ] Prompt-injection test page triggers warning and cannot execute tools.
 
 ---
@@ -488,7 +487,7 @@ _(Users can also pause, resume, or stop a long run at any point — or click "Fi
    - Unit tests: `safeFetch`, `pageReader`, `ResearchCitations` v2, `deepResearchEngine` (mock multi-round + contradiction + stale date), `spreadsheetVerify`, `spreadsheetDiff`, `patchDocx` (incl. cross-run + redlines), `patchXlsx`, `patchPptx`, `BrandTemplateService`, `FolderDocumentIndex`, `OfficeRevisionStore`.
    - Integration tests: `research_web` → `research_to_document` (all 4 formats), folder Q&A → clickable citation jump, click-to-fix round-trip + external edit conflict guard.
 4. **Manual verification matrix:**
-   - Run real Deep Research via **9Router + OpenCode Free** (zero extra API keys) and verify dates, passage quotes, conflict flags, and saved `.pptx`/`.xlsx`/`.docx`/`.pdf`.
+   - Run real Deep Research via a configured search backend and verify dates, passage quotes, conflict flags, and saved `.pptx`/`.xlsx`/`.docx`/`.pdf`.
    - Open edited `.docx` (with Track Changes), `.xlsx` (with live formulas), and `.pptx` (with preserved theme) in **Microsoft Office or LibreOffice** to confirm zero repair-dialog warnings.
    - Verify Windows paths (spaces, backslashes, open-file lock handling when Excel/Word currently holds the file open → friendly message!).
 5. **Docs:**
@@ -530,7 +529,7 @@ _(Users can also pause, resume, or stop a long run at any point — or click "Fi
 | **Long research runs fail midway (sleep, 429, crash, restart)**                  | Checkpoint every round, fetched page, passage, rubric item, and audit issue in SQLite; exponential backoff on 429/503; automatic `paused` recovery with one-click **Resume** and **Finish early** controls.                                                     |
 | **Long reports get truncated or hallucinate citations**                          | Multi-section chunked drafting (no single-turn output cap truncation) + independent Stage 8 auditor enforcing entailment, verbatim quote matching, and numeric consistency across summary/body/tables (up to 2 repair loops).                                   |
 | **Runaway cost/time in `deep` mode**                                             | Explicit per-depth caps (`maxRounds`, `maxUniquePages`, `maxWallClockMs`, `maxTokensPerRun`, `maxFailuresPerHost`) + honest disclosure of any `unverified_gap` when a cap triggers.                                                                             |
-| **9Router search/fetch endpoint variability**                                    | Probe capability dynamically; cleanly degrade to configured Tavily/Brave/Exa/SearXNG or clear inline setup notice if no search backend is connected.                                                                                                            |
+| **Search backend endpoint variability**                                          | Cleanly degrade to configured Tavily/Brave/Exa/SearXNG or show a clear inline setup notice if no search backend is connected.                                                                                                                                   |
 | **Prompt injection from web pages / PDFs / docs**                                | Keep `inspectUntrustedWebContent` on every external and local document chunk; label untrusted data blocks; require approvals for destructive tool calls after untrusted reads.                                                                                  |
 | **ZIP bombs / massive files exhausting RAM**                                     | Enforce uncompressed size & entry count limits in `jszip`, page/row caps during extraction, and streaming/incremental chunking for FTS5 indexing.                                                                                                               |
 | **UI creep / noise**                                                             | Strict adherence to zero new top-level tabs; every new control stays hidden/contextual until a research run, citation, selection, redline, or highlight is active.                                                                                              |
@@ -539,7 +538,7 @@ _(Users can also pause, resume, or stop a long run at any point — or click "Fi
 
 ## 8. Recommended Rollout Sequence
 
-1. **Slice 1 (Highest immediate payoff):** Phase 0 + **Phase 1 (Deep Web Research + fix `saveReport`)** — ships right after 9Router lands.
+1. **Slice 1 (Highest immediate payoff):** Phase 0 + **Phase 1 (Deep Web Research + fix `saveReport`)**.
 2. **Slice 2 (Office reliability):** **Phase 2 (Live formulas + verification)** + **Phase 3 (Edit existing `.docx`/`.xlsx`/`.pptx` + Undo + Redlines)**.
 3. **Slice 3 (Killer workflows):** **Phase 4 (Research → Deck/Doc/Sheet + brand templates)** + **Phase 5 (Multi-document folder work + clickable citations)**.
 4. **Slice 4 (Seamless feel):** **Phase 6 (Click-to-fix inline editing & redline accept/reject in preview)** + **Phase 7 (Hardening & release)**.

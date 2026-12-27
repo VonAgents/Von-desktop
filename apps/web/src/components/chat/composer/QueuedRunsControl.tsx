@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { thrownErrorMessage } from "@von/client-runtime/errors";
-import { useId, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { use, useEffect, useId, useImperativeHandle, useRef, useState, type Ref } from "react";
 
 import { threadEnvironment } from "../../../state/threads";
 import { useQuietThreadProjection } from "../../../state/entities";
@@ -42,6 +42,7 @@ import { SharedTooltipTrigger } from "../../ui/shared-tooltip";
 import type { TimestampFormat } from "@von/contracts/settings";
 import type { ExpandedImagePreview } from "../media/ExpandedImagePreview";
 import { ComposerBanner } from "./ComposerBanner";
+import { ComposerTopTrayContext } from "./ComposerTopTrayContext";
 
 export interface EditQueuedRunRequest {
   readonly runId: RunId;
@@ -88,6 +89,7 @@ export function QueuedRunsControl({
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const tray = use(ComposerTopTrayContext);
   const projection = useQuietThreadProjection(
     scopeThreadRef(props.environmentId, props.threadId),
   )?.projection;
@@ -191,7 +193,8 @@ export function QueuedRunsControl({
         return false;
       }
       if (!repeat) {
-        setMinimized(false);
+        if (tray.embedded) tray.onRequestQueuedExpand?.();
+        else setMinimized(false);
         props.onEditQueuedRun({
           runId: latest.run.id,
           messageId: latest.run.userMessageId,
@@ -203,7 +206,14 @@ export function QueuedRunsControl({
     },
   }));
 
-  if (items.length === 0) return null;
+  const onReportQueuedCount = tray.onReportQueuedCount;
+  const itemCount = items.length;
+  // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- reports queued prompt count to the shared browser-tab tray header
+  useEffect(() => {
+    onReportQueuedCount?.(itemCount);
+  }, [onReportQueuedCount, itemCount]);
+
+  if (itemCount === 0) return null;
 
   const remove = async (runId: RunId) => {
     setBusyRunId(runId);
@@ -215,174 +225,193 @@ export function QueuedRunsControl({
   };
 
   const firstPreview = formatQueuedPreview(items[0]?.text ?? "");
+  const effectiveMinimized = minimized || tray.collapsedForMenu === true;
+  const list = (
+    <ComposerBanner.Scroll className="flex max-h-48 flex-col px-1 py-1">
+      <ComposerBanner.Children
+        render={<ol role="list" id={queueListId} />}
+        aria-label={gt("Queued prompts")}
+      >
+        {items.map((item, position) => {
+          const previewText = formatQueuedPreview(item.text);
+          const isEditing = item.runId !== null && item.runId === props.editingRunId;
+          return (
+            <ComposerBanner.Row
+              render={<li />}
+              key={item.key}
+              aria-posinset={position + 1}
+              aria-setsize={items.length}
+              aria-current={isEditing ? "true" : undefined}
+              className="group/queued oc-row-group"
+            >
+              <ComposerBanner.Icon>
+                {item.pending ? (
+                  <Clock3Icon className="text-muted-foreground/70" />
+                ) : isEditing ? (
+                  <PencilIcon className="text-primary" />
+                ) : (
+                  <CornerDownRightIcon className="text-muted-foreground/60" />
+                )}
+              </ComposerBanner.Icon>
+              <ComposerBanner.Content
+                className={cn(
+                  "truncate",
+                  isEditing ? "font-medium text-foreground" : "text-foreground/85",
+                )}
+              >
+                {previewText || gt("Attachment")}
+                {item.attachmentCount > 0 && previewText ? (
+                  <span className="ms-1.5 text-muted-foreground tabular-nums">
+                    +{item.attachmentCount}
+                  </span>
+                ) : null}
+              </ComposerBanner.Content>
+              <ComposerBanner.Actions className={cn("gap-0.5", !isEditing && "oc-hover-actions")}>
+                {isEditing ? (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    aria-label={gt("Cancel editing queued message")}
+                    onClick={props.onCancelEdit}
+                  >
+                    <T>Cancel</T>
+                  </Button>
+                ) : (
+                  <>
+                    {canSendRun(item.freshContext) ? (
+                      <SharedTooltipTrigger
+                        render={
+                          <Button
+                            size="icon-xs"
+                            variant="ghost-muted"
+                            aria-label={gt("Send now")}
+                            disabled={item.runId === null || busyRunId !== null}
+                            onClick={() => {
+                              if (item.runId !== null) void sendQueuedMessage(item.runId);
+                            }}
+                          />
+                        }
+                        label={
+                          item.serverIndex === 0 && props.steerShortcutLabel
+                            ? gt("Send now ({shortcut})", {
+                                shortcut: props.steerShortcutLabel,
+                              })
+                            : gt("Send now")
+                        }
+                      >
+                        <ArrowUpIcon />
+                      </SharedTooltipTrigger>
+                    ) : null}
+                    <Tooltip>
+                      <TooltipTrigger render={<span className="flex shrink-0" />}>
+                        <Button
+                          size="icon-xs"
+                          variant="ghost-muted"
+                          aria-label={gt("Edit queued message")}
+                          disabled={
+                            item.runId === null ||
+                            !item.editable ||
+                            busyRunId !== null ||
+                            props.editBlockedReason !== null
+                          }
+                          onClick={() => {
+                            if (item.runId !== null && item.messageId !== null) {
+                              props.onEditQueuedRun({
+                                runId: item.runId,
+                                messageId: item.messageId,
+                                text: item.text,
+                                attachments: item.attachments,
+                              });
+                            }
+                          }}
+                        >
+                          <PencilIcon />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipPopup>{props.editBlockedReason ?? gt("Edit")}</TooltipPopup>
+                    </Tooltip>
+                    <SharedTooltipTrigger
+                      render={
+                        <Button
+                          size="icon-xs"
+                          variant="ghost-muted"
+                          aria-label={gt("Remove queued message")}
+                          disabled={item.runId === null || busyRunId !== null}
+                          onClick={() => {
+                            if (item.runId !== null) void remove(item.runId);
+                          }}
+                        />
+                      }
+                      label={gt("Remove")}
+                    >
+                      <XIcon />
+                    </SharedTooltipTrigger>
+                  </>
+                )}
+              </ComposerBanner.Actions>
+            </ComposerBanner.Row>
+          );
+        })}
+      </ComposerBanner.Children>
+    </ComposerBanner.Scroll>
+  );
+
+  const liveAnnouncer = (
+    <span className="sr-only" aria-live="polite">
+      {gt("{count, plural, one {{count} queued} other {{count} queued}}", {
+        count: items.length,
+      })}
+    </span>
+  );
+
+  if (tray.embedded) {
+    return (
+      <>
+        {liveAnnouncer}
+        {list}
+      </>
+    );
+  }
 
   return (
-    <ComposerBanner.Attachment
+    <div
       aria-label={gt(
         "{count, plural, one {{count} queued message} other {{count} queued messages}}",
         { count: items.length },
       )}
+      data-composer-top-tray="true"
       data-thread-queue="true"
+      className="oc-composer-radius oc-composer-raised oc-composer-outline relative z-10 mb-2 flex min-h-0 w-full flex-col overflow-hidden bg-(--chat-composer-glass-surface) text-foreground text-xs/4 [--composer-banner-icon-column:--spacing(6)] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit]"
     >
-      <span className="sr-only" aria-live="polite">
-        {gt("{count, plural, one {{count} queued} other {{count} queued}}", {
-          count: items.length,
-        })}
-      </span>
-      <ComposerBanner.Root className="flex min-h-0 flex-col after:shrink-0">
-        <ComposerBanner.Row
-          render={<button type="button" />}
-          aria-label={minimized ? gt("Expand queued prompts") : gt("Minimize queued prompts")}
-          aria-expanded={!minimized}
-          aria-controls={queueListId}
-          onPointerDown={(event) => event.preventDefault()}
-          onClick={() => setMinimized((value) => !value)}
-        >
-          <ComposerBanner.Icon>
-            <ListEndIcon />
-          </ComposerBanner.Icon>
-          <ComposerBanner.Content className="text-foreground/90">
-            {minimized && firstPreview
-              ? gt("Queued · {preview}", { preview: firstPreview })
-              : gt("Queued", { $context: "noun, queued prompt stack header" })}
-          </ComposerBanner.Content>
-          <ComposerBanner.Actions>
-            <ComposerBanner.Count>{items.length}</ComposerBanner.Count>
-            <ComposerBanner.ToggleIcon expanded={!minimized} />
-          </ComposerBanner.Actions>
-        </ComposerBanner.Row>
-        {!minimized ? (
-          <ComposerBanner.Scroll className="flex flex-col">
-            <ComposerBanner.Children
-              render={<ol role="list" id={queueListId} />}
-              aria-label={gt("Queued prompts")}
-            >
-              {items.map((item, position) => {
-                const previewText = formatQueuedPreview(item.text);
-                const isEditing = item.runId !== null && item.runId === props.editingRunId;
-                return (
-                  <ComposerBanner.Row
-                    render={<li />}
-                    key={item.key}
-                    aria-posinset={position + 1}
-                    aria-setsize={items.length}
-                    aria-current={isEditing ? "true" : undefined}
-                    className="group/queued oc-row-group"
-                  >
-                    <ComposerBanner.Icon>
-                      {item.pending ? (
-                        <Clock3Icon className="text-muted-foreground/70" />
-                      ) : isEditing ? (
-                        <PencilIcon className="text-primary" />
-                      ) : (
-                        <CornerDownRightIcon className="text-muted-foreground/60" />
-                      )}
-                    </ComposerBanner.Icon>
-                    <ComposerBanner.Content
-                      className={cn(
-                        "truncate",
-                        isEditing ? "font-medium text-foreground" : "text-foreground/85",
-                      )}
-                    >
-                      {previewText || gt("Attachment")}
-                      {item.attachmentCount > 0 && previewText ? (
-                        <span className="ms-1.5 text-muted-foreground tabular-nums">
-                          +{item.attachmentCount}
-                        </span>
-                      ) : null}
-                    </ComposerBanner.Content>
-                    <ComposerBanner.Actions
-                      className={cn("gap-0.5", !isEditing && "oc-hover-actions")}
-                    >
-                      {isEditing ? (
-                        <Button
-                          size="xs"
-                          variant="ghost"
-                          aria-label={gt("Cancel editing queued message")}
-                          onClick={props.onCancelEdit}
-                        >
-                          <T>Cancel</T>
-                        </Button>
-                      ) : (
-                        <>
-                          {canSendRun(item.freshContext) ? (
-                            <SharedTooltipTrigger
-                              render={
-                                <Button
-                                  size="icon-xs"
-                                  variant="ghost-muted"
-                                  aria-label={gt("Send now")}
-                                  disabled={item.runId === null || busyRunId !== null}
-                                  onClick={() => {
-                                    if (item.runId !== null) void sendQueuedMessage(item.runId);
-                                  }}
-                                />
-                              }
-                              label={
-                                item.serverIndex === 0 && props.steerShortcutLabel
-                                  ? gt("Send now ({shortcut})", {
-                                      shortcut: props.steerShortcutLabel,
-                                    })
-                                  : gt("Send now")
-                              }
-                            >
-                              <ArrowUpIcon />
-                            </SharedTooltipTrigger>
-                          ) : null}
-                          <Tooltip>
-                            <TooltipTrigger render={<span className="flex shrink-0" />}>
-                              <Button
-                                size="icon-xs"
-                                variant="ghost-muted"
-                                aria-label={gt("Edit queued message")}
-                                disabled={
-                                  item.runId === null ||
-                                  !item.editable ||
-                                  busyRunId !== null ||
-                                  props.editBlockedReason !== null
-                                }
-                                onClick={() => {
-                                  if (item.runId !== null && item.messageId !== null) {
-                                    props.onEditQueuedRun({
-                                      runId: item.runId,
-                                      messageId: item.messageId,
-                                      text: item.text,
-                                      attachments: item.attachments,
-                                    });
-                                  }
-                                }}
-                              >
-                                <PencilIcon />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipPopup>{props.editBlockedReason ?? gt("Edit")}</TooltipPopup>
-                          </Tooltip>
-                          <SharedTooltipTrigger
-                            render={
-                              <Button
-                                size="icon-xs"
-                                variant="ghost-muted"
-                                aria-label={gt("Remove queued message")}
-                                disabled={item.runId === null || busyRunId !== null}
-                                onClick={() => {
-                                  if (item.runId !== null) void remove(item.runId);
-                                }}
-                              />
-                            }
-                            label={gt("Remove")}
-                          >
-                            <XIcon />
-                          </SharedTooltipTrigger>
-                        </>
-                      )}
-                    </ComposerBanner.Actions>
-                  </ComposerBanner.Row>
-                );
-              })}
-            </ComposerBanner.Children>
-          </ComposerBanner.Scroll>
-        ) : null}
-      </ComposerBanner.Root>
-    </ComposerBanner.Attachment>
+      {liveAnnouncer}
+      <ComposerBanner.Row
+        render={<button type="button" />}
+        aria-label={
+          effectiveMinimized ? gt("Expand queued prompts") : gt("Minimize queued prompts")
+        }
+        aria-expanded={!effectiveMinimized}
+        aria-controls={queueListId}
+        className={cn(
+          "px-2 py-1.5 transition-colors hover:bg-foreground/4 [&:is(button)]:rounded-none",
+          !effectiveMinimized && "border-b border-border/60",
+        )}
+        onPointerDown={(event) => event.preventDefault()}
+        onClick={() => setMinimized((value) => !value)}
+      >
+        <ComposerBanner.Icon>
+          <ListEndIcon />
+        </ComposerBanner.Icon>
+        <ComposerBanner.Content className="font-medium text-foreground/90">
+          {effectiveMinimized && firstPreview
+            ? gt("Queued · {preview}", { preview: firstPreview })
+            : gt("Queued", { $context: "noun, queued prompt stack header" })}
+        </ComposerBanner.Content>
+        <ComposerBanner.Actions>
+          <ComposerBanner.Count>{items.length}</ComposerBanner.Count>
+          <ComposerBanner.ToggleIcon expanded={!effectiveMinimized} />
+        </ComposerBanner.Actions>
+      </ComposerBanner.Row>
+      {!effectiveMinimized ? list : null}
+    </div>
   );
 }

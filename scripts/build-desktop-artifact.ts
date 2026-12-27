@@ -1141,6 +1141,9 @@ export const MAC_APPLE_SPEECH_EXTRA_RESOURCES = [
 export const BUNDLED_OPENCODE_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/opencode", to: "opencode" },
 ] as const;
+export const BUNDLED_SPEECH_MODEL_EXTRA_RESOURCES = [
+  { from: "apps/desktop/prod-resources/speech-models", to: "speech-models" },
+] as const;
 
 export interface MacPasskeySigningConfiguration {
   readonly appId: string;
@@ -2591,9 +2594,24 @@ const BUNDLED_SPEECH_MODEL = {
   url: "https://huggingface.co/handy-computer/whisper-tiny.en-gguf/resolve/becb8bcb804405dc97b380a523d9975888820986/whisper-tiny.en-Q8_0.gguf",
 } as const;
 
+/**
+ * Stages the bundled fallback speech model into `prod-resources/speech-models/` only when
+ * `DECKCODE_BUNDLE_SPEECH_MODEL` is `1` or `true`. By default the installer stays slim and the
+ * default speech model downloads once on first microphone use.
+ */
 export const stageBundledSpeechModels = Effect.fn("stageBundledSpeechModels")(function* (input: {
   readonly stageResourcesDir: string;
 }) {
+  const bundleFlag = (yield* Config.String("DECKCODE_BUNDLE_SPEECH_MODEL").pipe(
+    Config.withDefault(""),
+    Effect.orDie,
+  ))
+    .trim()
+    .toLowerCase();
+  if (bundleFlag !== "1" && bundleFlag !== "true") {
+    return { bundled: false as const };
+  }
+
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const targetDir = path.join(input.stageResourcesDir, "speech-models");
@@ -2605,7 +2623,7 @@ export const stageBundledSpeechModels = Effect.fn("stageBundledSpeechModels")(fu
     const existingBytes = yield* fs.readFile(targetPath);
     const existingDigest = NodeCrypto.createHash("sha256").update(existingBytes).digest("hex");
     if (existingDigest === BUNDLED_SPEECH_MODEL.sha256) {
-      return;
+      return { bundled: true as const };
     }
   }
 
@@ -2634,6 +2652,7 @@ export const stageBundledSpeechModels = Effect.fn("stageBundledSpeechModels")(fu
         detail: `Could not write the model: ${cause instanceof Error ? cause.message : String(cause)}`,
       }),
   });
+  return { bundled: true as const };
 });
 
 export class BundledSpeechModelDownloadError extends Schema.TaggedError<
@@ -3089,12 +3108,15 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   wslRuntimeBundled = false,
   arch?: typeof BuildArch.Type,
   openCodeBundled = false,
+  speechModelBundled = false,
 ) {
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: DESKTOP_APP_ID,
     productName: resolveDesktopProductName(version),
-    artifactName: "Deck-Code-${version}-${arch}.${ext}",
+    // Windows ships the tiny `von.exe` web bootstrapper; keep the full NSIS payload distinct for latest.yml/auto-updates.
+    artifactName: platform === "win" ? "von-full-${version}-${arch}.${ext}" : "von.${ext}",
+    compression: "maximum",
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
     // runAsNode stays on: the app starts its server, helpers and the `deck` shim by running this
     // binary as Node, and that mode still accepts inspector flags.
@@ -3120,7 +3142,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       : { asarUnpack: ["**/node_modules/@transcribe-cpp/**/*.{dylib,so,so.*}"] }),
     extraResources: [
       ...DESKTOP_EXTRA_RESOURCES,
-      { from: "apps/desktop/prod-resources/speech-models", to: "speech-models" },
+      ...(speechModelBundled ? BUNDLED_SPEECH_MODEL_EXTRA_RESOURCES : []),
       ...(openCodeBundled ? BUNDLED_OPENCODE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
@@ -3258,10 +3280,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     // electron-updater replaces an installed AppImage in place only when its name has no x.y.z version.
     if (buildConfig.publish) {
       buildConfig.appImage = {
-        artifactName:
-          updateChannel === "nightly"
-            ? "Deck-Code-Nightly-${arch}.${ext}"
-            : "Deck-Code-${arch}.${ext}",
+        artifactName: updateChannel === "nightly" ? "von-nightly.${ext}" : "von.${ext}",
       };
     }
     buildConfig.deb = {
@@ -4169,7 +4188,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     arch: options.arch,
     verbose: options.verbose,
   });
-  yield* stageBundledSpeechModels({ stageResourcesDir });
+  const stagedSpeechModel = yield* stageBundledSpeechModels({ stageResourcesDir });
   const stagedOpenCode = yield* stageBundledOpenCode({
     stageResourcesDir,
     platform: options.platform,
@@ -4278,6 +4297,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime }),
       options.arch,
       stagedOpenCode.bundled,
+      stagedSpeechModel.bundled,
     ),
     dependencies: stageDependencies,
     devDependencies: {

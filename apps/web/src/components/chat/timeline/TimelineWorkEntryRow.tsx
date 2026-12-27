@@ -371,7 +371,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     if (!label || noticeMessage === null) return;
     const measure = () => setNoticeCutOff(label.scrollWidth > label.clientWidth);
     measure();
-    return observeResize(label, measure);
+    return observeResize(label, measure, { flush: false });
   }, [noticeMessage]);
   const onInitialOutputReady = () => {
     if (groupView) groupView.onContentReady?.(workEntry.id);

@@ -180,17 +180,18 @@ export class VoiceInputSession {
         if (!this.disposed) void this.controller.interruptRecording(message, null, code);
       },
     };
+    const onText = (preview: SpeechStreamText) => {
+      if (!this.disposed) this.publishActivity({ ...this.activity, preview });
+    };
     const platform = key.prepared
       ? createBrowserVoiceInputPlatform({
           ...platformInput,
           prepared: key.prepared,
           cloudProvider: key.cloudProvider,
           cloudModel: key.cloudModel,
-          onText: (preview) => {
-            if (!this.disposed) this.publishActivity({ ...this.activity, preview });
-          },
+          onText,
         })
-      : createAppleSpeechVoiceInputPlatform(platformInput);
+      : createAppleSpeechVoiceInputPlatform({ ...platformInput, onText });
     const postProcess: NonNullable<VoiceInputControllerDependencies["postProcess"]> = (
       transcript,
       options,

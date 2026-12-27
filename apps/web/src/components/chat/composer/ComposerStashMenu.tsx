@@ -159,8 +159,9 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
 
   return (
     <ComposerBanner.Root
+      detached
       ref={drawerRef}
-      className="flex min-h-0 flex-col after:shrink-0"
+      className="oc-composer-raised flex min-h-0 flex-col after:shrink-0"
       data-composer-stash-drawer="true"
     >
       <ComposerBanner.Row

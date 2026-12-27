@@ -2,7 +2,6 @@ import * as Schema from "effect/Schema";
 import { ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 export const SearchProviderKind = Schema.Literals([
-  "nine_router",
   "tavily",
   "brave",
   "exa",
@@ -64,7 +63,6 @@ export const ResearchSearchConfig = Schema.Struct({
   provider: Schema.NullOr(SearchProviderKind),
   endpoint: Schema.optionalKey(Schema.String),
   hasKey: Schema.Boolean,
-  nativeAiLoopEnabled: Schema.optionalKey(Schema.Boolean),
 });
 export type ResearchSearchConfig = typeof ResearchSearchConfig.Type;
 

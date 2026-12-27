@@ -45,27 +45,34 @@ export function ComposerCommandMenuLayer(props: {
       const mainSurface = form?.querySelector<HTMLElement>(
         '[data-chat-composer-main-surface="true"]',
       );
-      const rect = (mainSurface ?? form ?? anchor).getBoundingClientRect();
-      const rootFontSizePx =
-        Number.parseFloat(window.getComputedStyle(document.documentElement).fontSize) || 16;
-      const drawerInsetRem = Number.parseFloat(
-        window.getComputedStyle(form ?? anchor).getPropertyValue("--chat-composer-drawer-inset"),
-      );
-      const drawerInset = drawerInsetRem * rootFontSizePx;
-      const width = rect.width - drawerInset * 2;
+      const mainRect = (mainSurface ?? form ?? anchor).getBoundingClientRect();
+      const width = mainRect.width;
       if (width <= 0) {
         setPosition(null);
         return;
       }
-      const composerOverlap = rootFontSizePx + 1;
-      const spaceAbove = rect.top + composerOverlap;
+      // Anchor above the topmost visible composer card so slash/stash menus never cover
+      // open Tasks, Queued, or Question cards.
+      let topEdge = mainRect.top;
+      if (form) {
+        for (const card of form.querySelectorAll<HTMLElement>(
+          '[data-composer-top-tray="true"], [data-chat-composer-top-drawer="true"]',
+        )) {
+          const cardRect = card.getBoundingClientRect();
+          if (cardRect.height > 0 && cardRect.top < topEdge) {
+            topEdge = cardRect.top;
+          }
+        }
+      }
+      const gapPx = 8;
+      const spaceAbove = topEdge - gapPx;
       const bottom = window.innerHeight - spaceAbove;
-      const floorHeight = Math.max(96, spaceAbove - 24);
+      const floorHeight = Math.max(96, spaceAbove - 16);
       const maxHeight = canOverflowTop ? floorHeight : Math.min(floorHeight, window.innerHeight);
       const next = {
         // With too little room above, the menu slides down over the composer instead of past the window top.
         bottom: canOverflowTop ? bottom : Math.min(bottom, window.innerHeight - maxHeight),
-        left: rect.left + drawerInset,
+        left: mainRect.left,
         maxHeight,
         width,
       };
@@ -82,7 +89,7 @@ export function ComposerCommandMenuLayer(props: {
     for (let element = anchor.parentElement; element; element = element.parentElement) {
       observed.push(element);
     }
-    const stopObserving = observeResize(observed, updatePosition);
+    const stopObserving = observeResize(observed, updatePosition, { flush: false });
 
     return () => {
       stopObserving();

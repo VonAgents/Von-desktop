@@ -19,9 +19,13 @@
   --oc-tile-radius: 6.5px;
   --oc-card-radius: 8px;
   --oc-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --oc-ease-stream: cubic-bezier(0.33, 1, 0.68, 1);
   --oc-ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --oc-ease-crit: cubic-bezier(0.2, 0.9, 0.25, 1);
   --oc-ease-fold: cubic-bezier(0.25, 1, 0.5, 1);
+  --oc-dur-press: 120ms;
+  --oc-dur-status: 140ms;
+  --oc-dur-word-fade: 380ms;
   --oc-roll-dur: 360ms;
   --oc-slide-dur: 280ms;
   --oc-fold-dur: 200ms;
@@ -136,7 +140,6 @@
   flex-shrink: 0;
   opacity: 0;
   transition: opacity 150ms ease;
-  will-change: opacity;
 }
 
 .oc-trigger:hover .oc-triangle-wrap,
@@ -158,7 +161,6 @@
   color: var(--oc-icon-muted);
   transform: translateZ(0) rotate(-90deg);
   transition: transform 150ms ease;
-  will-change: transform;
 }
 
 .oc-trigger[aria-expanded="true"] .oc-triangle-glyph,
@@ -226,7 +228,6 @@
 .oc-hover-actions {
   opacity: 0;
   transition: opacity 120ms var(--oc-ease-out);
-  will-change: opacity;
 }
 
 .oc-row-group:hover .oc-hover-actions,
@@ -448,7 +449,6 @@
   display: inline-block;
   width: 100%;
   transition: transform var(--oc-roll-dur) var(--oc-ease-crit);
-  will-change: transform;
 }
 
 .oc-drum[data-instant="true"] .oc-drum-reel {
@@ -601,7 +601,6 @@
 /* ── Fold / Collapse Spring (disclosure.rs: 0.20s + 24px feather) ── */
 .oc-fold {
   overflow: hidden;
-  will-change: height;
 }
 
 .oc-fold[data-feather="true"] {
@@ -699,55 +698,30 @@
   color: color-mix(in srgb, var(--oc-text) 82%, var(--oc-muted));
 }
 
-/* ── Message Arrival Glow (arrivals.rs / knobs.rs:56-60) ─────────── */
-@keyframes oc-arrival-glow {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--oc-text) 0%, transparent);
+/* ── Live status swap (opacity-only crossfade) ───────────────────── */
+@keyframes oc-status-swap-kf {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 3px, 0);
   }
-  7.8% {
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--oc-text) 16%, transparent),
-      0 2px 12px color-mix(in srgb, var(--oc-text) 8%, transparent);
-  }
-  77.8% {
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--oc-text) 3%, transparent);
-  }
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--oc-text) 0%, transparent);
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
-/* GPU-composited arrival lift wash (knobs.rs:331-342, 0.9s total, opacity-only). */
-@keyframes oc-arrival-glow-kf {
-  0% {
-    opacity: 0;
+.oc-status-swap {
+  animation: oc-status-swap-kf var(--oc-dur-status) var(--oc-ease-out) both;
+}
+
+@keyframes oc-status-pulse {
+  0%,
+  100% {
+    opacity: 0.62;
   }
-  7.8% {
+  50% {
     opacity: 1;
   }
-  20% {
-    opacity: 0.54;
-  }
-  44% {
-    opacity: 0.16;
-  }
-  78% {
-    opacity: 0.04;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
-.oc-arrival-glow {
-  pointer-events: none;
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background-color: color-mix(in srgb, var(--oc-text) 10%, transparent);
-  opacity: 0;
-  animation: oc-arrival-glow-kf 900ms linear both;
-  will-change: opacity;
 }
 
 /* ── Console Card & Shell CommandFold (console.rs:297-335) ───────── */
@@ -1025,26 +999,7 @@
 /* ── OpenCode ROW_GROWTH + FEATHER (knobs.rs:62, experiments.rs:12) ── */
 /* Uses a cheap 14px bottom gradient overlay instead of mask-image so CPU-only software
  * renderers never re-rasterize the entire message bitmap through an alpha mask per frame. */
-.oc-stream-reveal {
-  position: relative;
-}
-
-.oc-stream-reveal[data-oc-revealing="true"] {
-  overflow: hidden;
-  contain: layout paint;
-}
-
-.oc-stream-reveal[data-oc-revealing="true"]::after {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  bottom: 0;
-  height: 14px;
-  pointer-events: none;
-  background: linear-gradient(to bottom, transparent 0%, var(--oc-reveal-bg, var(--oc-bg)) 100%);
-}
-
-/* ── Live Stream Per-Word Ink Fade (experiments.rs:17 WORD_FADE_S = 0.18s) ── */
+/* ── Live Stream Chunk Ink Fade (380ms easeOutCubic dissolve wave) ── */
 @keyframes oc-stream-word-in {
   from {
     opacity: 0;
@@ -1055,10 +1010,10 @@
 }
 
 .oc-stream-word {
-  animation: oc-stream-word-in 180ms ease-out both;
+  animation: oc-stream-word-in var(--oc-dur-word-fade) var(--oc-ease-stream) both;
 }
 
-/* Let per-word ink fade carry prose streaming; keep blocks crisp without 600ms lag. */
+/* Let per-chunk ink fade carry prose streaming; harmonize code/table/diagram blocks. */
 .oc-reply-md .chat-markdown[data-streaming] > *,
 .oc-thought-prose .chat-markdown[data-streaming] > * {
   transition: none;
@@ -1069,7 +1024,7 @@
 .oc-reply-md .chat-markdown[data-streaming] .chat-markdown-table-container,
 .oc-thought-prose .chat-markdown[data-streaming] .chat-markdown-shiki,
 .oc-thought-prose .chat-markdown[data-streaming] .chat-markdown-mermaid {
-  transition: opacity 180ms var(--oc-ease-out);
+  transition: opacity 340ms var(--oc-ease-stream);
 
   @starting-style {
     opacity: 0;
@@ -1155,23 +1110,7 @@
   line-height: 21px;
 }
 
-/* Smooth prompt-send entrance fallback (when no composer-to-bubble flight is active). */
-@keyframes oc-user-send-enter-kf {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 12px, 0) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-.oc-user-send-enter {
-  transform-origin: bottom right;
-  animation: oc-user-send-enter-kf 280ms var(--oc-ease-out) both;
-  will-change: opacity, transform;
-}
+/* User prompts mount directly with zero arrival animation (matches original commit). */
 
 /* ── OpenCode Glass-Composer Hairline & Elevation (palette.rs) ───── */
 .oc-composer-radius,
@@ -1238,7 +1177,7 @@
   transition:
     background-color 100ms ease,
     opacity 100ms ease,
-    transform 80ms ease;
+    transform var(--oc-dur-press) var(--oc-ease-out);
 }
 
 .oc-submit-btn:active:not(:disabled) {
@@ -1308,21 +1247,15 @@
     transform 110ms cubic-bezier(0.4, 0, 1, 1);
 }
 
-/* ── Smooth revert / redact exit (grid-row collapse + fade, zero jump) ── */
+/* ── Smooth revert / redact exit (compositor fade + lift, zero layout) ── */
 @keyframes oc-revert-exit-kf {
   from {
     opacity: 1;
-    transform: translateY(0) scale(1);
-    grid-template-rows: 1fr;
+    transform: translate3d(0, 0, 0) scale(1);
   }
   to {
     opacity: 0;
-    transform: translateY(-8px) scale(0.985);
-    grid-template-rows: 0fr;
-    margin-top: 0;
-    margin-bottom: 0;
-    padding-top: 0;
-    padding-bottom: 0;
+    transform: translate3d(0, -6px, 0) scale(0.985);
   }
 }
 
@@ -1330,8 +1263,7 @@
   display: grid;
   grid-template-rows: 1fr;
   pointer-events: none;
-  animation: oc-revert-exit-kf 240ms var(--oc-ease-out) both;
-  will-change: opacity, transform, grid-template-rows;
+  animation: oc-revert-exit-kf 160ms var(--oc-ease-out) both;
 }
 
 .oc-revert-exit > div {
@@ -1380,12 +1312,14 @@
   .oc-inline-word-in,
   .oc-inline-word-out,
   .oc-copy-tick,
-  .oc-arrival-glow,
-  .oc-user-send-enter,
   .oc-revert-exit,
   .oc-toast-enter,
-  .oc-stream-word {
+  .oc-status-swap {
     animation: none !important;
+  }
+
+  .oc-stream-word {
+    animation: oc-stream-word-in 120ms ease both !important;
   }
 
   .oc-shimmer-sweep,
@@ -1400,5 +1334,151 @@
 
   .oc-revert-exit {
     display: none !important;
+  }
+
+  .oc-status-swap {
+    transform: none !important;
+  }
+
+  .oc-status-pulse {
+    animation: none !important;
+  }
+}
+
+/* ── Wispr Flow–style floating voice pill (crisp SVG circles & sound waves) ── */
+.oc-voice-flow-pill {
+  contain: layout style;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate3d(0, 6px, 0) scale(0.92);
+  transition:
+    opacity 150ms var(--oc-ease-out),
+    transform 150ms var(--oc-ease-out),
+    visibility 150ms step-end;
+}
+
+.oc-voice-flow-pill[data-open="true"] {
+  opacity: 1;
+  visibility: visible;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 200ms var(--oc-ease-out),
+    transform 200ms var(--oc-ease-out),
+    visibility 0ms step-start;
+}
+
+@keyframes oc-voice-circle-wave {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: translateY(1.5px);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-2.5px);
+  }
+}
+
+.oc-voice-flow-circle-idle {
+  animation: oc-voice-circle-wave 1.1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oc-voice-flow-pill,
+  .oc-voice-flow-pill[data-open="true"] {
+    transform: none;
+  }
+
+  .oc-voice-flow-circle-idle {
+    animation: oc-status-pulse 1.4s ease-in-out infinite;
+    transform: none;
+  }
+}
+
+/* ── Sidebar Working 2×2 rounded-square indicator & smooth terminal cursor ── */
+@keyframes oc-working-tile-fade {
+  0%,
+  100% {
+    opacity: 0.24;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes oc-working-tile-reduced {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+.oc-working-tile {
+  animation: oc-working-tile-fade 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.oc-working-tile-1 {
+  animation-delay: 0s;
+}
+
+.oc-working-tile-2 {
+  animation-delay: -1.2s;
+}
+
+.oc-working-tile-3 {
+  animation-delay: -0.8s;
+}
+
+.oc-working-tile-4 {
+  animation-delay: -0.4s;
+}
+
+@keyframes oc-terminal-cursor-pulse {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.oc-terminal-cursor {
+  animation: oc-terminal-cursor-pulse 2.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oc-working-tile {
+    animation: oc-working-tile-reduced 2.4s ease-in-out infinite;
+    animation-delay: 0s;
+  }
+
+  .oc-terminal-cursor {
+    animation: none;
+    opacity: 0.85;
+  }
+}
+
+/* ── Constrained / no-GPU fallbacks: skip shimmer masks, keep calm opacity motion ── */
+html[data-oc-perf="constrained"] .oc-shimmer-window {
+  display: none;
+}
+
+html[data-oc-perf="constrained"] .oc-shimmer,
+html[data-oc-perf="constrained"] .oc-status-pulse {
+  animation: oc-status-pulse 1.6s ease-in-out infinite;
+}
+
+html[data-oc-perf="constrained"] .oc-status-swap {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-oc-perf="constrained"] .oc-shimmer,
+  html[data-oc-perf="constrained"] .oc-status-pulse {
+    animation: none;
   }
 }

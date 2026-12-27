@@ -124,6 +124,12 @@ export function createSpeechAudio(config: {
     },
     audio: () => raw(0, length),
     samples: () => length,
+    uncommittedFrom: () => start,
+    tail(): Float32Array {
+      const samples = Math.min(length, probs.length * frame);
+      if (samples <= start) return new Float32Array(0);
+      return read(start, samples);
+    },
     take(final = false): Float32Array[] {
       const samples = Math.min(length, probs.length * frame);
       // Preserve a very short utterance or syllable stopped before onset confirms.

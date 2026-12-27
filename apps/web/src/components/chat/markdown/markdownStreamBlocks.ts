@@ -2,6 +2,8 @@ import { githubHeadingSlug } from "./markdownFragments";
 
 // Definitions, footnotes, raw HTML, container directives and display math can tie blocks together.
 const DOCUMENT_WIDE_SYNTAX = /^ {0,3}(?:\[[^\]\n]+\]:|<[A-Za-z!?/]|:::|\$\$)|\[\^/m;
+// A line-start ATX heading; `#fff`, `#123`, and `foo#bar` stay on the incremental path.
+const OPEN_ATX_HEADING_RE = /(?:^|\n)[ \t]*(?:>|[-*+]|\d+[.)])*[ \t]*#{1,6}(?:[ \t]|$)/;
 // A backtick fence's info string cannot contain a backtick, so "```a``` is inline" is a code span.
 const FENCE_PATTERN = /^ {0,3}(`{3,}(?![^`\n]*`)|~{3,})/;
 // After a blank line these still continue the previous block: a list item or indented content.
@@ -126,7 +128,7 @@ export function splitMarkdownBlocksIncremental(
   // boundaries (`$` + `$`, `[ref]` + `:`, `[` + `^1]`) or new headings fall back cleanly.
   if (
     openSlice.includes("\r") ||
-    openSlice.includes("#") ||
+    OPEN_ATX_HEADING_RE.test(openSlice) ||
     DOCUMENT_WIDE_SYNTAX.test(openSlice) ||
     SETEXT_UNDERLINE_PATTERN.test(openSlice)
   ) {

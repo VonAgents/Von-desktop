@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { formatSpeechTranscript } from "@von/shared/speech";
 
 interface VoiceToken {
@@ -10,10 +11,12 @@ function tokenizePreservingSpace(prefix: string, text: string): VoiceToken[] {
   const tokens: VoiceToken[] = [];
   const pattern = /\S+|\s+/g;
   let match: RegExpExecArray | null;
+  let ordinal = 0;
   while ((match = pattern.exec(text)) !== null) {
     const value = match[0];
     tokens.push({
-      key: `${prefix}:${match.index}:${value}`,
+      // Key by token position so punctuation tweaks or word revisions don't re-fade existing text.
+      key: `${prefix}:${ordinal++}`,
       text: value,
       isSpace: /^\s+$/.test(value),
     });
@@ -47,11 +50,20 @@ export function LiveVoicePreviewOverlay(props: {
 
   const committedTokens = tokenizePreservingSpace("c", formattedCommitted);
   const tentativeTokens = tokenizePreservingSpace("t", formattedTentative);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- keeps the newest live dictated words scrolled into view inside the fixed-height composer overlay
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element) return;
+    element.scrollTop = element.scrollHeight;
+  });
 
   return (
     <div
+      ref={scrollRef}
       aria-live="polite"
-      className="pointer-events-none absolute inset-0 overflow-y-auto bg-transparent whitespace-pre-wrap wrap-break-word leading-relaxed text-foreground"
+      className="pointer-events-none absolute inset-0 overflow-y-auto bg-transparent whitespace-pre-wrap wrap-break-word font-(family-name:--font-composer,var(--font-sans)) text-(length:--font-size-prompt,var(--text-sm)) leading-relaxed text-foreground [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-sm:pointer-coarse:text-(length:--font-size-prompt-touch)"
     >
       {hasExisting ? <span>{props.existingText}</span> : null}
       {needsLeadingSpace ? " " : null}

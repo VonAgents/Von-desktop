@@ -24,6 +24,7 @@ interface DripCursorState {
   wasBehind: boolean;
   drainStartedAt: number | null;
   drainFrom: number;
+  drainDurationS: number;
   inkingUntil: number | null;
   hadLiveReveal: boolean;
   diagram: DiagramCursorState;
@@ -370,6 +371,65 @@ export function initialStreamSeed(text: string): number {
   return snapMarkdownBoundary(text, i, false);
 }
 
+/** Backlog-scaled finish drain: tiny finishes glide over 220ms, huge dumps cap at 850ms. */
+export function computeDrainDurationS(remainingChars: number): number {
+  return Math.min(
+    OC_TIMING.DRIP_DRAIN_MAX_S,
+    Math.max(
+      OC_TIMING.DRIP_DRAIN_MIN_S,
+      (Math.max(0, remainingChars) * OC_TIMING.DRIP_DRAIN_MS_PER_CHAR) / 1000,
+    ),
+  );
+}
+
+/**
+ * Two-zone live reveal target: readable soft ceiling for normal streams, ramping toward the
+ * hard cap only when a backlog exceeds `DRIP_BACKLOG_ACCEL_CHARS` so fast models stay smooth.
+ */
+export function computeLiveRateTarget(
+  backlog: number,
+  arrRate: number,
+  tau: number,
+  cDes: number,
+): number {
+  if (backlog <= 0) return 0;
+  const softCap = OC_TIMING.DRIP_LIVE_SOFT_CAP_CPS;
+  const hardCap = OC_TIMING.DRIP_LIVE_HARD_CAP_CPS;
+  const cap =
+    backlog <= OC_TIMING.DRIP_BACKLOG_ACCEL_CHARS
+      ? softCap
+      : Math.min(
+          hardCap,
+          softCap + ((backlog - OC_TIMING.DRIP_BACKLOG_ACCEL_CHARS) / 2400) * (hardCap - softCap),
+        );
+  const rawTarget =
+    backlog >= cDes
+      ? arrRate + (backlog - cDes) / tau
+      : Math.max(18, backlog / tau, arrRate * (backlog / Math.max(8, cDes)));
+  return Math.min(cap, Math.max(backlog > 0 ? OC_TIMING.DRIP_MIN_RATE_CPS : 0, rawTarget));
+}
+
+/** Initial reveal offset for a newly mounted stream (history/reopened threads start at end). */
+export function initialDripOffset(
+  text: string,
+  options: {
+    readonly isStreaming: boolean;
+    readonly reduced?: boolean;
+    readonly hasKey?: boolean;
+    readonly skipInitialAnimation?: boolean;
+  },
+): number {
+  if (
+    !options.isStreaming ||
+    options.reduced ||
+    options.hasKey === false ||
+    options.skipInitialAnimation
+  ) {
+    return text.length;
+  }
+  return initialStreamSeed(text);
+}
+
 /**
  * Updates drip pacing when streamed text grows, matching OpenCode `drip.rs:198,288-295`.
  * Resets `lastTick` when waking from idle (`!wasBehind`) so idle gaps match `drip.rs:263`
@@ -400,7 +460,7 @@ export function recordDripArrival(
   st.wasBehind = wasBehind;
   const added = len - prevLen;
   const gap = Math.min(0.35, Math.max(0.016, now - st.lastArrival));
-  const instRate = Math.min(2400, Math.max(24, added / gap));
+  const instRate = Math.min(OC_TIMING.DRIP_LIVE_HARD_CAP_CPS, Math.max(24, added / gap));
   const w = 1 - Math.exp(-gap / 0.28);
   st.arrRate += (instRate - st.arrRate) * w;
   st.emaBatchDt = st.emaBatchDt * 0.65 + gap * 0.35;
@@ -415,28 +475,33 @@ export function recordDripArrival(
 }
 
 /**
- * 1:1 port of OpenCode `drip.rs`: causal leaky-bucket Adaptive Drip with `Inking` tail
- * (`WORD_FADE_S = 0.18s`, `DRAIN = 0.09s`, `STALL_SNAP_SECS = 0.25s`, `TABLE_HOLD = 0.18s`).
+ * Causal leaky-bucket Adaptive Drip with velocity-capped two-zone live pacing, a
+ * backlog-scaled finish drain (`DRIP_DRAIN_MIN_S`–`DRIP_DRAIN_MAX_S`), and an unclipped
+ * `Inking` tail (`WORD_FADE_S + INK_TAIL_PAD_S`).
  */
 export function useAdaptiveDrip(
   text: string,
   isStreaming: boolean,
   streamId: string | undefined,
+  skipInitialAnimation = false,
+  animateOnMount = false,
 ): { visibleText: string; isDraining: boolean; commitTimeMs: number } {
   const reduced = prefersReducedMotion();
   const key = streamId ?? "";
+  const shouldAnimate = isStreaming || animateOnMount;
   const [shownState, setShownState] = useState<{ len: number; commitTimeMs: number }>(() => {
     const initialLen = (() => {
-      if (!isStreaming || reduced || !key) return text.length;
+      if (!shouldAnimate || reduced || !key || skipInitialAnimation) return text.length;
       const saved = dripStore.get(key);
       if (saved && saved.lastLen <= text.length) return saved.shown;
-      if (text.length > OC_TIMING.DRIP_SEED_MAX_LEN) return text.length;
-      return initialStreamSeed(text);
+      return initialDripOffset(text, { isStreaming: shouldAnimate });
     })();
     return { len: initialLen, commitTimeMs: 0 };
   });
   const shownLen = shownState.len;
-  const [inking, setInking] = useState(false);
+  const [inking, setInking] = useState(
+    () => shouldAnimate && !reduced && Boolean(key) && !skipInitialAnimation,
+  );
   const rafRef = useRef<number | null>(null);
   const inkTimerRef = useRef<number | null>(null);
   const textRef = useRef(text);
@@ -493,9 +558,13 @@ export function useAdaptiveDrip(
     let st = dripStore.get(key);
 
     if (!st || len < st.lastLen) {
-      const start =
-        !isStreaming || len > OC_TIMING.DRIP_SEED_MAX_LEN ? len : initialStreamSeed(text);
-      const initRate = Math.min(420, Math.max(90, len / 0.08));
+      const start = initialDripOffset(text, {
+        isStreaming: shouldAnimate,
+        reduced,
+        hasKey: Boolean(key),
+        skipInitialAnimation,
+      });
+      const initRate = Math.min(OC_TIMING.DRIP_LIVE_SOFT_CAP_CPS, Math.max(90, len / 0.08));
       st = {
         cursor: start,
         shown: start,
@@ -509,8 +578,9 @@ export function useAdaptiveDrip(
         wasBehind: false,
         drainStartedAt: null,
         drainFrom: start,
+        drainDurationS: computeDrainDurationS(len - start),
         inkingUntil: null,
-        hadLiveReveal: isStreaming && len <= OC_TIMING.DRIP_SEED_MAX_LEN,
+        hadLiveReveal: shouldAnimate && !skipInitialAnimation,
         diagram: emptyDiagramCursor(),
       };
       dripStore.set(key, st);
@@ -523,7 +593,8 @@ export function useAdaptiveDrip(
         setInking(false);
         return;
       }
-      const until = current.inkingUntil ?? atS + OC_TIMING.DRIP_WORD_FADE_S;
+      const until =
+        current.inkingUntil ?? atS + OC_TIMING.DRIP_WORD_FADE_S + OC_TIMING.DRIP_INK_TAIL_PAD_S;
       current.inkingUntil = until;
       const remainMs = Math.ceil((until - atS) * 1000);
       if (remainMs <= 0) {
@@ -534,15 +605,15 @@ export function useAdaptiveDrip(
       }
       setInking(true);
       if (inkTimerRef.current !== null) window.clearTimeout(inkTimerRef.current);
-      inkTimerRef.current = window.setTimeout(() => {
-        inkTimerRef.current = null;
+      const timer = window.setTimeout(() => {
+        if (inkTimerRef.current === timer) inkTimerRef.current = null;
         const latest = dripStore.get(key);
-        if (latest) {
-          latest.inkingUntil = null;
-          latest.hadLiveReveal = false;
-        }
+        if (!latest || latest.inkingUntil !== until) return;
+        latest.inkingUntil = null;
+        latest.hadLiveReveal = false;
         setInking(false);
       }, remainMs);
+      inkTimerRef.current = timer;
     };
 
     if (st.shown >= len) {
@@ -551,7 +622,7 @@ export function useAdaptiveDrip(
         rafRef.current = null;
       }
       st.wasBehind = false;
-      if (!isStreaming) scheduleInkingTail(st, now);
+      scheduleInkingTail(st, now);
       return;
     }
 
@@ -582,6 +653,7 @@ export function useAdaptiveDrip(
       current.wasBehind = true;
 
       let target = total;
+      let finalCatchUp = stalled;
       if (live && !stalled) {
         const quietThreshold = current.emaBatchDt * 1.25;
         const dtPost = Math.max(0, Math.min(dt, t - current.lastArrival - quietThreshold));
@@ -591,10 +663,7 @@ export function useAdaptiveDrip(
         const backlog = total - current.cursor;
         const tau = Math.min(0.26, Math.max(0.075, current.emaBatchDt * 1.45));
         const cDes = current.arrRate * Math.min(0.14, Math.max(0.025, current.emaBatchDt * 0.65));
-        const vTarget =
-          backlog >= cDes
-            ? current.arrRate + (backlog - cDes) / tau
-            : Math.max(18, backlog / tau, current.arrRate * (backlog / Math.max(8, cDes)));
+        const vTarget = computeLiveRateTarget(backlog, current.arrRate, tau, cDes);
         const smoothTau = vTarget > current.rate ? 0.065 : 0.14;
         const alpha = 1 - Math.exp(-dt / smoothTau);
         current.rate += (vTarget - current.rate) * alpha;
@@ -604,16 +673,20 @@ export function useAdaptiveDrip(
         if (current.drainStartedAt === null) {
           current.drainStartedAt = t;
           current.drainFrom = current.shown;
+          current.drainDurationS = computeDrainDurationS(total - current.drainFrom);
         }
-        const progress = Math.min(
+        const rawProgress = Math.min(
           1,
-          Math.max(0, (t - current.drainStartedAt) / OC_TIMING.DRIP_DRAIN_S),
+          Math.max(0, (t - current.drainStartedAt) / current.drainDurationS),
         );
+        // Gentle ease-out so fast responses glide from word 1 instead of dumping a slab.
+        const eased = 1 - Math.pow(1 - rawProgress, 1.45);
         current.cursor = Math.min(
           total,
-          Math.max(current.cursor, current.drainFrom + (total - current.drainFrom) * progress),
+          Math.max(current.cursor, current.drainFrom + (total - current.drainFrom) * eased),
         );
-        target = progress >= 1 ? total : Math.floor(current.cursor);
+        target = rawProgress >= 1 ? total : Math.floor(current.cursor);
+        finalCatchUp = rawProgress >= 1 || stalled;
       }
 
       const quietRelease =
@@ -627,10 +700,10 @@ export function useAdaptiveDrip(
             );
 
       // Throttle React/WASM markdown commits to match the active performance tier
-      // (~31 Hz on fast hardware, ~18 Hz on constrained CPU-only laptops) while keeping
+      // (~36 Hz on fast hardware, ~21 Hz on constrained CPU-only laptops) while keeping
       // the leaky-bucket cursor advancing smoothly every frame and flushing immediately
-      // when the stream ends, stalls, or catches up.
-      const isFinalCatchUp = !live || stalled || snapped >= total;
+      // when the drain finishes, stalls, or catches up.
+      const isFinalCatchUp = finalCatchUp || stalled || snapped >= total;
       const commitIntervalMs = getStreamCommitIntervalMs();
       const canCommit =
         isFinalCatchUp ||
@@ -647,12 +720,12 @@ export function useAdaptiveDrip(
         rafRef.current = requestAnimationFrame(tick);
       } else {
         rafRef.current = null;
-        if (!live) scheduleInkingTail(current, t);
+        scheduleInkingTail(current, t);
       }
     };
 
     rafRef.current = requestAnimationFrame(tick);
-  }, [text, isStreaming, key, reduced]);
+  }, [text, isStreaming, key, reduced, skipInitialAnimation, shouldAnimate]);
 
   if (reduced || !key) {
     return { visibleText: text, isDraining: false, commitTimeMs: 0 };

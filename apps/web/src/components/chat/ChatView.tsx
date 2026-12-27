@@ -382,7 +382,6 @@ import { useProactivePanels } from "../../hooks/useProactivePanels";
 import { useIncrementalTimelineEntries } from "../../hooks/useIncrementalTimelineEntries";
 import { useRightPanelSurfaceClose } from "../../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./composer/ComposerBannerStack";
-import { secretScanBannerItem } from "./cards/SecretScanBanner";
 import {
   findFallbackModelOption,
   resolveModelDisplayName,
@@ -2540,6 +2539,7 @@ export default function ChatView(props: ChatViewProps) {
     if (!composerOverlayElement) return;
 
     const updateHeight = () => {
+      if (composerOverlayElement.dataset.composerShrinking === "true") return;
       publishComposerOverlayHeightStable(composerOverlayElement.getBoundingClientRect().height);
     };
 
@@ -2551,6 +2551,7 @@ export default function ChatView(props: ChatViewProps) {
     return observeResize(
       stack ? [composerOverlayElement, stack] : composerOverlayElement,
       updateHeight,
+      { flush: false },
     );
   }, [
     composerOverlayElement,
@@ -3203,16 +3204,7 @@ export default function ChatView(props: ChatViewProps) {
     scrollToEnd,
     setThreadError,
   });
-  const {
-    onSend,
-    captureDetachedSend,
-    secretScanBanner,
-    toggleSecretScanReview,
-    redactAndContinueSecretScan,
-    requestSendAnywaySecretScan,
-    confirmSendAnywaySecretScan,
-    cancelSecretScan,
-  } = useComposerSend({
+  const { onSend, captureDetachedSend } = useComposerSend({
     environmentId,
     routeThreadKey,
     currentRouteThreadKeyRef,
@@ -4238,26 +4230,9 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 bannerItems={
-                                  isDraftHeroState
+                                  isDraftHeroState || composerBannerItems.length === 0
                                     ? EMPTY_COMPOSER_BANNER_ITEMS
-                                    : secretScanBanner
-                                      ? [
-                                          secretScanBannerItem(
-                                            {
-                                              state: secretScanBanner,
-                                              onToggleReview: toggleSecretScanReview,
-                                              onRedactAndContinue: redactAndContinueSecretScan,
-                                              onRequestSendAnyway: requestSendAnywaySecretScan,
-                                              onConfirmSendAnyway: confirmSendAnywaySecretScan,
-                                              onCancel: cancelSecretScan,
-                                            },
-                                            messages,
-                                          ),
-                                          ...composerBannerItems,
-                                        ]
-                                      : composerBannerItems.length === 0
-                                        ? EMPTY_COMPOSER_BANNER_ITEMS
-                                        : composerBannerItems
+                                    : composerBannerItems
                                 }
                                 resumeCompactionTokens={resumeCompactionTokens}
                                 keepFullHistory={keepFullHistory}
@@ -4366,31 +4341,11 @@ export default function ChatView(props: ChatViewProps) {
                           </div>
                         </ComposerSurface.Host>
                       </ComposerSurface.Shell>
-                      {isDraftHeroState && (secretScanBanner || composerBannerItems.length > 0) ? (
+                      {isDraftHeroState && composerBannerItems.length > 0 ? (
                         // Out of flow, like the headline, so a notice never moves the centered composer.
                         // Short windows keep the notice in flow so it can use the space above.
                         <div className="absolute inset-x-0 top-full flex flex-col gap-1 pt-4 [@media(max-height:34rem)]:static">
-                          <ComposerBannerStack
-                            items={
-                              secretScanBanner
-                                ? [
-                                    secretScanBannerItem(
-                                      {
-                                        state: secretScanBanner,
-                                        onToggleReview: toggleSecretScanReview,
-                                        onRedactAndContinue: redactAndContinueSecretScan,
-                                        onRequestSendAnyway: requestSendAnywaySecretScan,
-                                        onConfirmSendAnyway: confirmSendAnywaySecretScan,
-                                        onCancel: cancelSecretScan,
-                                      },
-                                      messages,
-                                    ),
-                                    ...composerBannerItems,
-                                  ]
-                                : composerBannerItems
-                            }
-                            detached
-                          />
+                          <ComposerBannerStack items={composerBannerItems} detached />
                         </div>
                       ) : null}
                     </div>
