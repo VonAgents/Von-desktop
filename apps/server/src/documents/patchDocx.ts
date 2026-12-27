@@ -1,3 +1,4 @@
+// @effect-diagnostics globalDate:off -- Plain async XML helper stamps default revision ISO dates outside Effect.
 import type { DocxEditOp, DocxRedline } from "@von/contracts";
 import {
   escapeXml,

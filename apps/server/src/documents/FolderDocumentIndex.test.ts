@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Creates temp multi-doc folder fixture.
+// @effect-diagnostics nodeBuiltinImport:off effectTryWithoutCatch:off -- Creates temp multi-doc folder fixture in unit tests.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

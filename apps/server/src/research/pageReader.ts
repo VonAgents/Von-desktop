@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Content hashing requires node:crypto.
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off -- Content hashing and parsing page publication dates outside Effect.
 import * as NodeCrypto from "node:crypto";
 import { Readability } from "@mozilla/readability";
 import type { ResearchPassage, ResearchSourceContentType } from "@von/contracts";

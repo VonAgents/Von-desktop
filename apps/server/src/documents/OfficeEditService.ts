@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Reading/writing Office files on disk requires node built-ins.
+// @effect-diagnostics nodeBuiltinImport:off unknownInEffectCatch:off anyUnknownInErrorContext:off effectTryWithoutCatch:off -- Wraps plain async Office patcher helpers whose errors are mapped at RPC boundaries.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import {

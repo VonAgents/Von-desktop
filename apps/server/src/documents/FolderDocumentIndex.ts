@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Folder walking, stat, hashing, and reading files require node built-ins.
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalJsonInEffect:off -- Folder walking, stat, hashing, timing, and JSON locator serialization.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

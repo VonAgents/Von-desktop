@@ -182,7 +182,9 @@ export type TreemapNode = TreemapLeaf | TreemapSplit;
 export interface ContextUsageBreakdownInput {
   readonly visibleTurnItems: ReadonlyArray<{ readonly item: ThreadStructureTurnItem }>;
   readonly providerTurns: ReadonlyArray<
-    Pick<OrchestrationV2ProviderTurn, "id" | "runId" | "ordinal" | "tokenUsage">
+    Pick<OrchestrationV2ProviderTurn, "id" | "ordinal" | "tokenUsage"> & {
+      readonly runId?: string;
+    }
   >;
   readonly snapshot: ContextWindowSnapshot | null;
   readonly hasProject: boolean;
@@ -223,6 +225,11 @@ function snipLabel(raw: string | null | undefined, fallback: string, max = 52): 
   return cleaned.length > max ? `${cleaned.slice(0, max - 1)}…` : cleaned;
 }
 
+function optionalStringProp(value: object, key: string): string | undefined {
+  const prop = Object.getOwnPropertyDescriptor(value, key);
+  return typeof prop?.value === "string" ? prop.value : undefined;
+}
+
 function classifyTurnItem(item: ThreadStructureTurnItem): {
   readonly bucket: ContextBucketId | null;
   readonly tokens: number;
@@ -240,21 +247,22 @@ function classifyTurnItem(item: ThreadStructureTurnItem): {
       };
     }
     case "reasoning": {
-      const chars = item.text?.length ?? 0;
+      const text = optionalStringProp(item, "text");
+      const chars = text?.length ?? 0;
       return {
         bucket: "thinking",
         chars,
         tokens: approxTokens(chars, 4),
-        label: snipLabel(item.text, "thinking"),
+        label: snipLabel(text, "thinking"),
       };
     }
     case "file_change": {
       const detailChars = (item.changes ?? []).reduce(
         (sum, change) =>
           sum +
-          (change.diffStr?.length ?? 0) +
-          (change.oldStr?.length ?? 0) +
-          (change.newStr?.length ?? 0),
+          (optionalStringProp(change, "diffStr")?.length ?? 0) +
+          (optionalStringProp(change, "oldStr")?.length ?? 0) +
+          (optionalStringProp(change, "newStr")?.length ?? 0),
         0,
       );
       const chars =
@@ -311,12 +319,13 @@ function classifyTurnItem(item: ThreadStructureTurnItem): {
       };
     }
     case "assistant_message": {
-      const chars = item.text?.length ?? 0;
+      const text = optionalStringProp(item, "text");
+      const chars = text?.length ?? 0;
       return {
         bucket: "messages",
         chars,
         tokens: approxTokens(chars, 4),
-        label: snipLabel(item.text, "assistant reply"),
+        label: snipLabel(text, "assistant reply"),
       };
     }
     case "proposed_plan": {

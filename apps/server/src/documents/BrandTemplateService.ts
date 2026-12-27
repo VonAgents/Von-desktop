@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Fresh template IDs and reading reference theme files.
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off -- Fresh template IDs, reference theme files, and ISO timestamps.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import type { BrandTemplate } from "@von/contracts";

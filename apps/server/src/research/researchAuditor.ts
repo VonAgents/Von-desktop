@@ -1,3 +1,4 @@
+// @effect-diagnostics globalDate:off -- Plain helper parses and compares publication dates outside Effect.
 import type {
   ResearchAuditIssue,
   ResearchClaim,

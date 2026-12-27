@@ -1,3 +1,4 @@
+// @effect-diagnostics globalJsonInEffect:off -- Serializes structured research checkpoint columns for SQLite storage.
 import type {
   ResearchAuditIssue,
   ResearchBudget,

@@ -16,7 +16,7 @@ import {
   SlidersHorizontalIcon,
   TerminalIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ComponentType } from "react";
+import { useEffect, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import { useGT } from "gt-react";
 import type { ScopedThreadRef } from "@von/contracts";
 import {
@@ -50,7 +50,10 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 const HOVER_LEAVE_MS = 115;
 const FLEX_GROW_SCALE = 100;
 
-const BUCKET_ICON: Record<ContextBucketId, ComponentType<{ className?: string }>> = {
+const BUCKET_ICON: Record<
+  ContextBucketId,
+  ComponentType<{ className?: string; style?: CSSProperties }>
+> = {
   shell: TerminalIcon,
   checkpoint: ArchiveIcon,
   thinking: BrainIcon,

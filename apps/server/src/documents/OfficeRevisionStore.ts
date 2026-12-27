@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Revision backup files live on disk under stateDir/office-revisions.
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off effectTryWithoutCatch:off -- Revision backup files live on disk with ISO timestamps and best-effort pruning.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

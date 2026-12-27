@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Fresh ids and path resolution for research reports.
+// @effect-diagnostics nodeBuiltinImport:off unknownInEffectCatch:off anyUnknownInErrorContext:off -- Fresh ids, path resolution, and plain async checkpoint/report calls mapped at RPC boundaries.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

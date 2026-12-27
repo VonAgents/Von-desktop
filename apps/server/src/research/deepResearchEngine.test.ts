@@ -1,3 +1,4 @@
+// @effect-diagnostics globalDate:off -- Fixed deterministic Date fixture for unit tests.
 import type { ResearchRunRecord } from "@von/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {

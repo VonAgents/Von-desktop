@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- DNS resolution and IP validation require node:dns/promises and node:net.
+// @effect-diagnostics nodeBuiltinImport:off extendsNativeError:off globalDate:off globalTimers:off globalRandom:off -- Plain async SSRF-safe HTTP fetcher outside Effect runtime.
 import * as NodeDnsPromises from "node:dns/promises";
 import * as NodeNet from "node:net";
 

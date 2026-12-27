@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Reading inspected/verified document bytes from disk.
+// @effect-diagnostics nodeBuiltinImport:off globalJsonInEffect:off -- Reads document bytes and serializes tool outline/search JSON results.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { OrchestratorMcpFailure } from "@von/contracts";

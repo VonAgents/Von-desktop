@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Temp workspace for revision backup tests.
+// @effect-diagnostics nodeBuiltinImport:off effectTryWithoutCatch:off -- Temp workspace for revision backup unit tests.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

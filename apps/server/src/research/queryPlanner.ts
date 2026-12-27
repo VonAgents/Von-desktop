@@ -1,3 +1,4 @@
+// @effect-diagnostics globalDate:off -- Plain helper reads current year for recency query planning.
 import type { ResearchBudget, ResearchDepth, ResearchRubricItem } from "@von/contracts";
 
 export const DEPTH_BUDGETS: Readonly<Record<ResearchDepth, ResearchBudget>> = {

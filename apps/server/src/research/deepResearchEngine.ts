@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Fresh IDs for research runs require node:crypto.
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off -- Plain async research loop uses node:crypto IDs and wall-clock budget checks.
 import * as NodeCrypto from "node:crypto";
 import type {
   ResearchAuditIssue,
