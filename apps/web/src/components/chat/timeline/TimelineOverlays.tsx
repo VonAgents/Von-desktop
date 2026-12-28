@@ -1,7 +1,5 @@
-import { T } from "gt-react";
-import { ChevronDownIcon, PaperclipIcon } from "lucide-react";
-
-import { Button } from "../../ui/button";
+import { T, useGT } from "gt-react";
+import { ArrowDownIcon, PaperclipIcon } from "lucide-react";
 
 export function WorkspaceFileDropOverlay() {
   return (
@@ -21,36 +19,32 @@ export function WorkspaceFileDropOverlay() {
 }
 
 /**
- * Sits `bottom` pixels up, clear of the composer and its attached banners. The summary names
- * what waits at the end of the timeline, which is out of view while it shows.
+ * Sits `bottom` pixels up, clear of the composer and its attached banners.
  */
 export function ScrollToEndButton(props: {
   readonly bottom: number;
   readonly summary: string | null;
   readonly onScrollToEnd: () => void;
 }) {
+  const gt = useGT();
+  const label = props.summary
+    ? gt("Scroll to end: {summary}", { summary: props.summary })
+    : gt("Scroll to end");
   return (
     <div
-      className="chat-scroll-to-bottom pointer-events-none absolute z-30 flex justify-center py-1.5"
+      className="chat-scroll-to-bottom pointer-events-none absolute z-30 flex justify-center py-1"
       style={{ bottom: props.bottom }}
     >
-      <Button
+      <button
+        type="button"
+        aria-label={label}
         data-scroll-to-end="true"
         onPointerDown={(event) => event.preventDefault()}
         onClick={props.onScrollToEnd}
-        className="pointer-events-auto"
-        size="xs"
-        variant="glass"
+        className="pointer-events-auto inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-border/70 bg-card/90 text-muted-foreground shadow-sm backdrop-blur-sm transition-[background-color,border-color,color,transform] duration-150 ease-out hover:border-border hover:bg-accent hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-colors"
       >
-        <ChevronDownIcon className="size-3.5" />
-        <T>Scroll to end</T>
-        {props.summary === null ? null : (
-          <span className="text-muted-foreground">
-            <span aria-hidden>· </span>
-            {props.summary}
-          </span>
-        )}
-      </Button>
+        <ArrowDownIcon className="size-4" aria-hidden="true" />
+      </button>
     </div>
   );
 }

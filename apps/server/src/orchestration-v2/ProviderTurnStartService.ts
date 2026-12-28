@@ -36,8 +36,16 @@ import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
+import * as ConnectorService from "../connectors/ConnectorService.ts";
+import {
+  extractMentionedAppNames,
+  loadConnectedAppsContext,
+  loadSelectedConnectorsContext,
+} from "../connectors/connectedAppsPrompt.ts";
+import { autoCaptureMemories } from "../memory/AutoMemoryService.ts";
 import { retryTransientEffect } from "./transientRetry.ts";
 import {
   CLAUDE_PROVIDER,
@@ -397,6 +405,7 @@ export const layer: Layer.Layer<
   | ProviderAuthService.ProviderAuthService
   | ProjectionStore.ProjectionStoreV2
   | MemoryStore.MemoryStore
+  | SqlClient.SqlClient
   | ProviderSessionManager.ProviderSessionManagerV2
   | RunExecutionService.RunExecutionServiceV2
   | RuntimePolicy.RuntimePolicyV2
@@ -417,6 +426,10 @@ export const layer: Layer.Layer<
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const memoryStore = yield* MemoryStore.MemoryStore;
+    const sql = yield* SqlClient.SqlClient;
+    const connectorService = Option.getOrUndefined(
+      yield* Effect.serviceOption(ConnectorService.ConnectorService),
+    );
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
@@ -495,6 +508,13 @@ export const layer: Layer.Layer<
                   Effect.succeed({ subagents: [], nodes: [], turnItems: [] }),
               }),
             ),
+        loadRunTodoLists: (threadId: ThreadId, runId: RunId) =>
+          projectionStore.getRunTodoLists(threadId, runId).pipe(
+            Effect.catchTags({
+              ProjectionStoreThreadNotFoundError: () =>
+                Effect.succeed({ plans: [], nodes: [], turnItems: [] }),
+            }),
+          ),
         loadRunInterruptReason: () =>
           projectionStore
             .getThreadRecords(input.threadId, ["turnItems"], {
@@ -1333,6 +1353,15 @@ export const layer: Layer.Layer<
       ]
         .filter((part) => part !== "")
         .join("\n\n");
+      const activeApps =
+        slashCommand || message.createdBy === "system" ? [] : extractMentionedAppNames(messageText);
+      if (!slashCommand && message.createdBy !== "system") {
+        yield* autoCaptureMemories({
+          memoryStore,
+          projectId: projection.thread.projectId,
+          promptText: messageText,
+        }).pipe(Effect.ignore);
+      }
       const memoryContext =
         slashCommand || message.createdBy === "system"
           ? ""
@@ -1340,8 +1369,21 @@ export const layer: Layer.Layer<
               .renderContext({
                 projectId: projection.thread.projectId,
                 promptText: messageText,
+                activeApps,
               })
               .pipe(Effect.orElseSucceed(() => ""));
+      const connectedAppsContext =
+        slashCommand || message.createdBy === "system"
+          ? ""
+          : yield* loadConnectedAppsContext(sql).pipe(Effect.orElseSucceed(() => ""));
+      const selectedConnectorContext =
+        slashCommand || message.createdBy === "system"
+          ? ""
+          : yield* loadSelectedConnectorsContext({
+              sql,
+              promptText: messageText,
+              connectorService,
+            }).pipe(Effect.orElseSucceed(() => ""));
       const projectKind =
         projection.thread.workspaceMode === "chat"
           ? ("chat" as const)
@@ -2179,6 +2221,8 @@ export const layer: Layer.Layer<
         retryHandoff.attachments.length > 0 ||
         sideChatHandoff !== undefined ||
         memoryContext !== "" ||
+        connectedAppsContext !== "" ||
+        selectedConnectorContext !== "" ||
         chatPersonaContext !== "" ||
         restartNote !== "" ||
         noteContinuation;
@@ -2413,8 +2457,13 @@ export const layer: Layer.Layer<
           ];
           const context = assembleCacheFriendlyPromptContext({
             system: compact ? "" : chatPersonaContext,
-            memory: compact ? undefined : [memoryContext],
-            conversation: [delivery.context, sideChatContext, restartNote],
+            memory: compact ? undefined : [memoryContext, connectedAppsContext],
+            conversation: [
+              delivery.context,
+              sideChatContext,
+              restartNote,
+              compact ? "" : selectedConnectorContext,
+            ],
           });
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
           const startInput = noteContinuation ? promptedInput : turnInput;
@@ -2569,6 +2618,7 @@ export const layer: Layer.Layer<
             }),
           ),
         loadUnsettledWork: runControls.loadUnsettledWork,
+        loadRunTodoLists: runControls.loadRunTodoLists,
         message: {
           messageId: message.id,
           text: userText,

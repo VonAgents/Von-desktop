@@ -20,6 +20,11 @@ const TOOL_CALL_NAME = "tool_call";
  */
 export const CHAT_ALLOWED_MCP_TOOLS: ReadonlySet<string> = new Set([
   "create_document",
+  "connectors_list",
+  "connectors_search_actions",
+  "connectors_execute",
+  "skills_list",
+  "skills_read",
   "memory_search",
   "memory_save",
   "memory_delete",
@@ -36,6 +41,11 @@ export const CHAT_ALLOWED_MCP_TOOLS: ReadonlySet<string> = new Set([
 /** Direct tools advertised in `deferred` exposure mode for `"chat"` threads. */
 export const CHAT_DIRECT_MCP_TOOLS: ReadonlySet<string> = new Set([
   "create_document",
+  "connectors_list",
+  "connectors_search_actions",
+  "connectors_execute",
+  "skills_list",
+  "skills_read",
   "memory_search",
   "memory_save",
   "memory_delete",

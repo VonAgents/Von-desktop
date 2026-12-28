@@ -91,6 +91,7 @@ import {
   type ThreadWorkGroupScrollPosition,
 } from "./thread-feed-scroll-position";
 import {
+  resolveWorkEntryToolIcon,
   resolveWorkEntryToolPresentation,
   toolGroupAction,
   type ToolGroupSummaryKind,
@@ -1104,7 +1105,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
   const iconIsDestructive =
     !isSystemNotice && !isUsageLimit && (row.icon === "alert" || row.icon === "warning");
   const failed = row.status === "failure";
-  const toolIcon = row.workEntry.toolIcon ?? row.workEntry.toolSource?.icon;
+  const toolIcon = resolveWorkEntryToolIcon(row.workEntry);
   const icon = reasoning ? "brain" : (toolPresentation?.icon ?? workRowSymbolName(row.icon));
 
   return (

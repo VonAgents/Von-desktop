@@ -118,7 +118,7 @@ import {
   useThreadActions,
 } from "../../hooks/useThreadActions";
 import { useHandleNewThread } from "../../hooks/useHandleNewThread";
-import { useAddProjectFolder } from "../../hooks/useAddProjectFolder";
+import { openCreateProjectDialog } from "../dialogs/CreateProjectDialog";
 import { useScratchProject } from "../../hooks/useScratchProject";
 import { useProjectContextMenu } from "../../hooks/useProjectContextMenu";
 import { useSidebarProjectGroups } from "../../hooks/useSidebarProjectGroups";
@@ -962,7 +962,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const sidebarProjectSortOrder = useClientSettings((settings) => settings.sidebarProjectSortOrder);
   const newThreadContext = useHandleNewThread();
-  const { isPickingProjectFolder, pickAndAddProjectFolder } = useAddProjectFolder();
   // Row callbacks capture only the handler; the rest of the context changes with the route.
   const { handleNewThread } = newThreadContext;
   const { scratchEnvironmentId, startScratchThread } = useScratchProject();
@@ -1032,7 +1031,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   } | null>(null);
   const snoozingThreadKeysRef = useRef(new Set<string>());
   const removeFromSelection = useThreadSelectionStore((s) => s.removeFromSelection);
-  const openAddProjectCommandPalette = () => openCommandPalette({ open: "add-project" });
+  const openAddProjectCommandPalette = () => openCreateProjectDialog();
   const routeThreadRef = resolveActiveThreadRouteRef(
     routeTarget,
     routeDraftThread,
@@ -2900,9 +2899,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               onNewConversation={startConversation}
               onNewProject={() => {
                 if (isMobile) setOpenMobile(false);
-                void pickAndAddProjectFolder();
+                openCreateProjectDialog();
               }}
-              newProjectPending={isPickingProjectFolder}
               onNewNotebook={() => {
                 if (isMobile) setOpenMobile(false);
                 setNewNotebookOpen(true);

@@ -705,9 +705,11 @@ function antigravityUpdateSteps(
             status:
               step.status === "done"
                 ? "completed"
-                : typeof step.status === "string"
-                  ? step.status
-                  : "pending",
+                : step.status === "skipped"
+                  ? "cancelled"
+                  : typeof step.status === "string"
+                    ? step.status
+                    : "pending",
           },
         ]
       : [],

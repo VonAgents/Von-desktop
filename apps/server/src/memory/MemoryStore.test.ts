@@ -74,7 +74,19 @@ layer(makeTestLayer())("MemoryStore", (it) => {
     Effect.gen(function* () {
       const store = yield* MemoryStore;
       expect(looksLikeSecret("sk-proj-1234567890abcdefghijklmno")).toBe(true);
+      expect(looksLikeSecret("sk_live_1234567890abcdef1234")).toBe(true);
+      expect(looksLikeSecret("github_pat_11AAAAAA012345678901234567890")).toBe(true);
+      expect(
+        looksLikeSecret(
+          "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+        ),
+      ).toBe(true);
+      expect(looksLikeSecret("Bearer abcdefghijklmnopqrstuvwxyz1234")).toBe(true);
+      expect(looksLikeSecret("postgres://admin:secretpass@db.example.com/app")).toBe(true);
       expect(looksLikeSecret("password=supersecretvalue")).toBe(true);
+      expect(looksLikeSecret("otp is 482910")).toBe(true);
+      expect(looksLikeSecret("4532 0151 1283 0366")).toBe(true);
+      expect(looksLikeSecret("1798375668132")).toBe(false);
       expect(looksLikeSecret("Keep working steps collapsed.")).toBe(false);
 
       const err = yield* store
@@ -159,6 +171,87 @@ layer(makeTestLayer())("MemoryStore", (it) => {
       expect(ids).not.toContain(staleAuto.memory.id);
       expect(ids).toContain(pinnedAuto.memory.id);
       expect(ids).toContain(oldUser.memory.id);
+    }),
+  );
+
+  it.effect("merges near-duplicate auto notes without overwriting user notes", () =>
+    Effect.gen(function* () {
+      const store = yield* MemoryStore;
+      yield* store.clear();
+
+      const first = yield* store.save({
+        title: "Slack channel",
+        content: "Post team updates to Slack channel #engineering.",
+        source: "auto",
+      });
+      const nearDup = yield* store.save({
+        title: "Default Slack channel",
+        content: "Post team updates to Slack channel #engineering.",
+        source: "auto",
+      });
+      expect(nearDup.created).toBe(false);
+      expect(nearDup.memory.id).toBe(first.memory.id);
+
+      const userNote = yield* store.save({
+        title: "Email style",
+        content: "Keep client email replies warm and concise.",
+        source: "user",
+      });
+      const fuzzyAuto = yield* store.save({
+        title: "Client emails",
+        content: "Keep client email replies short and concise.",
+        source: "auto",
+      });
+      expect(fuzzyAuto.created).toBe(true);
+      expect(fuzzyAuto.memory.id).not.toBe(userNote.memory.id);
+      expect(yield* store.list()).toHaveLength(3);
+    }),
+  );
+
+  it.effect("ranks synonym and active-app memories ahead of unrelated notes", () =>
+    Effect.gen(function* () {
+      const store = yield* MemoryStore;
+      yield* store.clear();
+
+      yield* store.save({
+        title: "Favorite snack",
+        content: "Prefers roasted almonds during afternoon walks.",
+        source: "auto",
+      });
+      yield* store.save({
+        title: "Calendar rule",
+        content: "Never book meetings before 10am local time.",
+        source: "auto",
+      });
+      yield* store.save({
+        title: "Gmail sign-off",
+        content: "Sign off emails with Best, Alice.",
+        source: "auto",
+      });
+      yield* store.save({
+        title: "Reply format",
+        content: "Keep answers short with crisp bullets.",
+        source: "auto",
+      });
+
+      const calendarCtx = yield* store.renderContext({
+        projectId: null,
+        promptText: "check my schedule for tomorrow",
+      });
+      expect(calendarCtx.indexOf("Calendar rule")).toBeLessThan(
+        calendarCtx.indexOf("Favorite snack"),
+      );
+
+      const gmailCtx = yield* store.renderContext({
+        projectId: null,
+        promptText: "draft a response",
+        activeApps: ["Gmail"],
+      });
+      expect(gmailCtx.indexOf("Gmail sign-off")).toBeLessThan(gmailCtx.indexOf("Favorite snack"));
+
+      // Whole-token matching avoids matching "cal" inside "local" when searching "cal".
+      const localMatches = yield* store.search({ query: "cal" });
+      expect(localMatches.map((entry) => entry.title)).not.toContain("Favorite snack");
     }),
   );
 });

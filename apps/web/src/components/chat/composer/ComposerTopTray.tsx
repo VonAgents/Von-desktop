@@ -1,9 +1,20 @@
 import type { OrchestrationV2PlanStep } from "@von/contracts";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, ListEndIcon, ListTodoIcon } from "lucide-react";
-import { memo, useId, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  memo,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
+import { OC_SPRINGS, OcSpring, prefersReducedMotion } from "../opencode/spring";
+import { ComposerBanner } from "./ComposerBanner";
 import { ComposerTasksMenu } from "./ComposerTasksMenu";
 import {
   ComposerTopTrayContext,
@@ -15,6 +26,116 @@ interface TodoListData {
   readonly id: string;
   readonly steps: ReadonlyArray<OrchestrationV2PlanStep>;
   readonly explanation?: string | undefined;
+}
+
+/** Smoothly morphs the docked tray body height from the bottom edge using a critically damped spring. */
+function TrayHeightFrame({ open, children }: { open: boolean; children: ReactNode }) {
+  const outerRef = useRef<HTMLDivElement>(null);
+  const innerRef = useRef<HTMLDivElement>(null);
+  const springRef = useRef<OcSpring | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const hasMeasuredRef = useRef(false);
+  const lastHeightRef = useRef(0);
+
+  // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- animates live DOM height across tab switches, list updates, and collapse with ResizeObserver + analytic spring
+  useLayoutEffect(() => {
+    const outer = outerRef.current;
+    const inner = innerRef.current;
+    if (!outer || !inner) return;
+
+    const cancel = () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+
+    const readGoal = () => (open ? inner.getBoundingClientRect().height : 0);
+
+    const animateTo = (goal: number) => {
+      if (prefersReducedMotion()) {
+        cancel();
+        springRef.current = null;
+        lastHeightRef.current = goal;
+        outer.style.height = open ? "auto" : "0px";
+        return;
+      }
+
+      const current = springRef.current?.value ?? lastHeightRef.current;
+      if (Math.abs(current - goal) < 0.5 && rafRef.current === null) {
+        lastHeightRef.current = goal;
+        outer.style.height = open ? "auto" : "0px";
+        return;
+      }
+
+      const spring = springRef.current ?? new OcSpring(current, OC_SPRINGS.TOAST_OUT);
+      spring.value = current;
+      spring.set(goal);
+      springRef.current = spring;
+      outer.style.height = `${Math.max(0, current)}px`;
+
+      if (rafRef.current !== null) return;
+
+      let last = performance.now();
+      const step = (now: number) => {
+        const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+        last = now;
+        const nextGoal = readGoal();
+        spring.set(nextGoal);
+        const value = spring.step(dt);
+        lastHeightRef.current = Math.max(0, value);
+        outer.style.height = `${lastHeightRef.current}px`;
+
+        if (spring.settled || Math.abs(value - nextGoal) < 0.5) {
+          rafRef.current = null;
+          springRef.current = null;
+          lastHeightRef.current = nextGoal;
+          outer.style.height = open ? "auto" : "0px";
+          return;
+        }
+        rafRef.current = requestAnimationFrame(step);
+      };
+
+      rafRef.current = requestAnimationFrame(step);
+    };
+
+    if (!hasMeasuredRef.current) {
+      hasMeasuredRef.current = true;
+      lastHeightRef.current = readGoal();
+      outer.style.height = open ? "auto" : "0px";
+    } else {
+      animateTo(readGoal());
+    }
+
+    const stopObserving = observeResize(
+      inner,
+      () => {
+        if (!open) return;
+        const goal = inner.getBoundingClientRect().height;
+        if (springRef.current && Math.abs(springRef.current.target - goal) < 0.5) return;
+        if (!springRef.current && Math.abs(lastHeightRef.current - goal) < 0.5) return;
+        animateTo(goal);
+      },
+      { flush: false },
+    );
+
+    return () => {
+      stopObserving();
+      cancel();
+    };
+  }, [open]);
+
+  return (
+    <div
+      ref={outerRef}
+      inert={open ? undefined : true}
+      className="overflow-hidden will-change-[height]"
+    >
+      <div ref={innerRef} className="min-h-0">
+        {children}
+      </div>
+    </div>
+  );
 }
 
 export const ComposerTopTray = memo(function ComposerTopTray(props: {
@@ -110,107 +231,113 @@ export const ComposerTopTray = memo(function ComposerTopTray(props: {
 
   const tabClassName = (selected: boolean) =>
     cn(
-      "inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-t-lg border px-3 py-1.5 font-medium text-xs outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60",
+      "inline-flex h-6 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-2 font-medium text-xs/4 outline-none transition-colors duration-150 ease-out focus-visible:bg-foreground/10 motion-reduce:transition-none",
       selected
-        ? bodyHidden
-          ? "border-transparent bg-foreground/6 text-foreground"
-          : "relative -mb-px border-border/70 border-b-0 bg-(--chat-composer-glass-surface) text-foreground"
-        : "border-transparent text-muted-foreground hover:bg-foreground/4 hover:text-foreground",
+        ? "bg-foreground/8 text-foreground"
+        : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground",
     );
 
   return (
-    <div
-      data-composer-top-tray="true"
-      className="oc-composer-radius oc-composer-raised oc-composer-outline relative z-10 mb-2 flex min-h-0 w-full flex-col overflow-hidden bg-(--chat-composer-glass-surface) text-foreground text-xs/4 [--composer-banner-icon-column:--spacing(6)] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit]"
-    >
-      <div
-        className={cn(
-          "flex items-end justify-between gap-2 bg-foreground/3 px-2 pt-1.5",
-          !bodyHidden && "border-b border-border/60",
-        )}
-      >
-        <div
-          role="tablist"
-          aria-label={gt("Composer items")}
-          className="flex min-w-0 items-end gap-1"
-        >
+    <ComposerBanner.Attachment data-composer-top-tray="true">
+      <ComposerBanner.Root className="flex min-h-0 flex-col after:shrink-0">
+        <div className="flex min-h-6 items-center justify-between gap-2 px-1">
+          <div
+            role="tablist"
+            aria-label={gt("Composer items")}
+            className="flex min-w-0 items-center gap-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={currentTab === "tasks"}
+              aria-controls={tasksPanelId}
+              className={tabClassName(currentTab === "tasks")}
+              onPointerDown={(event) => event.preventDefault()}
+              onKeyDown={handleTabKeyDown}
+              onClick={() => {
+                if (currentTab === "tasks" && !collapsed) {
+                  setCollapsed(true);
+                } else {
+                  setActiveTab("tasks");
+                  setCollapsed(false);
+                }
+              }}
+            >
+              <ListTodoIcon className="size-3 shrink-0" aria-hidden />
+              <span>{gt("Tasks", { $context: "noun, agent task list header" })}</span>
+              <span className="font-normal text-muted-foreground tabular-nums">
+                {doneCount}/{totalCount}
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={currentTab === "queued"}
+              aria-controls={queuedPanelId}
+              className={tabClassName(currentTab === "queued")}
+              onPointerDown={(event) => event.preventDefault()}
+              onKeyDown={handleTabKeyDown}
+              onClick={() => {
+                if (currentTab === "queued" && !collapsed) {
+                  setCollapsed(true);
+                } else {
+                  setActiveTab("queued");
+                  setCollapsed(false);
+                }
+              }}
+            >
+              <ListEndIcon className="size-3 shrink-0" aria-hidden />
+              <span>{gt("Queued", { $context: "noun, queued prompt stack header" })}</span>
+              {queuedCount !== null ? (
+                <span className="font-normal text-muted-foreground tabular-nums">
+                  {queuedCount}
+                </span>
+              ) : null}
+            </button>
+          </div>
           <button
             type="button"
-            role="tab"
-            aria-selected={currentTab === "tasks"}
-            aria-controls={tasksPanelId}
-            className={tabClassName(currentTab === "tasks")}
+            aria-label={collapsed ? gt("Expand panel") : gt("Collapse panel")}
+            aria-expanded={!bodyHidden}
+            className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none transition-colors duration-150 ease-out hover:bg-foreground/6 hover:text-foreground focus-visible:bg-foreground/6 focus-visible:text-foreground motion-reduce:transition-none"
             onPointerDown={(event) => event.preventDefault()}
-            onKeyDown={handleTabKeyDown}
-            onClick={() => {
-              if (currentTab === "tasks" && !collapsed) {
-                setCollapsed(true);
-              } else {
-                setActiveTab("tasks");
-                setCollapsed(false);
-              }
-            }}
+            onClick={() => setCollapsed((value) => !value)}
           >
-            <ListTodoIcon className="size-3.5 shrink-0" aria-hidden />
-            <span>{gt("Tasks", { $context: "noun, agent task list header" })}</span>
-            <span className="font-normal text-muted-foreground tabular-nums">
-              {doneCount}/{totalCount}
-            </span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={currentTab === "queued"}
-            aria-controls={queuedPanelId}
-            className={tabClassName(currentTab === "queued")}
-            onPointerDown={(event) => event.preventDefault()}
-            onKeyDown={handleTabKeyDown}
-            onClick={() => {
-              if (currentTab === "queued" && !collapsed) {
-                setCollapsed(true);
-              } else {
-                setActiveTab("queued");
-                setCollapsed(false);
-              }
-            }}
-          >
-            <ListEndIcon className="size-3.5 shrink-0" aria-hidden />
-            <span>{gt("Queued", { $context: "noun, queued prompt stack header" })}</span>
-            {queuedCount !== null ? (
-              <span className="font-normal text-muted-foreground tabular-nums">{queuedCount}</span>
-            ) : null}
+            <ChevronDownIcon
+              className={cn(
+                "size-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none",
+                bodyHidden && "-rotate-180",
+              )}
+            />
           </button>
         </div>
-        <button
-          type="button"
-          aria-label={collapsed ? gt("Expand panel") : gt("Collapse panel")}
-          aria-expanded={!bodyHidden}
-          className="mb-1 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
-          onPointerDown={(event) => event.preventDefault()}
-          onClick={() => setCollapsed((value) => !value)}
-        >
-          <ChevronDownIcon
-            className={cn(
-              "size-3.5 transition-transform duration-200 ease-out",
-              bodyHidden && "-rotate-180",
-            )}
-          />
-        </button>
-      </div>
-      <div id={tasksPanelId} role="tabpanel" hidden={bodyHidden || currentTab !== "tasks"}>
-        {!bodyHidden && currentTab === "tasks" ? (
-          <ComposerTasksMenu
-            embedded
-            steps={activeTodoList.steps}
-            {...(activeTodoList.explanation ? { explanation: activeTodoList.explanation } : {})}
-            minimized={false}
-            onToggleMinimized={onToggleTasksMinimized}
-          />
-        ) : null}
-      </div>
-      <div id={queuedPanelId} role="tabpanel" hidden={bodyHidden || currentTab !== "queued"}>
-        <ComposerTopTrayContext value={embeddedTrayContext}>{queuedPrompts}</ComposerTopTrayContext>
-      </div>
-    </div>
+        <TrayHeightFrame open={!bodyHidden}>
+          <div
+            id={tasksPanelId}
+            role="tabpanel"
+            hidden={currentTab !== "tasks"}
+            className={cn(!bodyHidden && currentTab === "tasks" && "animate-von-tab-fade")}
+          >
+            <ComposerTasksMenu
+              embedded
+              steps={activeTodoList.steps}
+              {...(activeTodoList.explanation ? { explanation: activeTodoList.explanation } : {})}
+              minimized={false}
+              onToggleMinimized={onToggleTasksMinimized}
+            />
+          </div>
+          <div
+            id={queuedPanelId}
+            role="tabpanel"
+            hidden={currentTab !== "queued"}
+            className={cn(!bodyHidden && currentTab === "queued" && "animate-von-tab-fade")}
+          >
+            <ComposerTopTrayContext value={embeddedTrayContext}>
+              {queuedPrompts}
+            </ComposerTopTrayContext>
+          </div>
+        </TrayHeightFrame>
+      </ComposerBanner.Root>
+    </ComposerBanner.Attachment>
   );
 });

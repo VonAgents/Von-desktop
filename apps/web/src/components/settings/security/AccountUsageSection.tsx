@@ -1,12 +1,12 @@
 import {
-  enumerateDays,
   formatCount,
   formatDayShort,
   formatTokens,
   formatUsd,
   makeWindow,
+  enumerateDays,
 } from "@von/shared/usageFormat";
-import { T, useGT, useLocale } from "gt-react";
+import { useGT, useLocale } from "gt-react";
 import { CoinsIcon, FlameIcon, LayersIcon, MessageSquareIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -18,7 +18,6 @@ import {
   type ContributionActivity,
 } from "../../ui/contribution-graph";
 import { Skeleton } from "../../ui/skeleton";
-import { sortModelsByTokens } from "../../usage/usageBreakdown";
 import { SettingsSection } from "../layout/settingsLayout";
 
 type TimeframeDays = 30 | 90 | 365;
@@ -124,8 +123,6 @@ export function AccountUsageSection() {
   const monthLabels = Array.from({ length: 12 }, (_, month) =>
     monthFormatter.format(new Date(2024, month, 1)),
   );
-
-  const topModels = sortModelsByTokens(merged.models).slice(0, 4);
 
   const timeframeControl = (
     <div
@@ -240,46 +237,6 @@ export function AccountUsageSection() {
             <ContributionGraphLegend lessLabel={gt("Less")} moreLabel={gt("More")} />
           </div>
         </div>
-      </SettingsSection>
-
-      <SettingsSection id="account-top-models" title={gt("Top models")}>
-        {isStatsLoading ? (
-          <div className="space-y-3 p-4">
-            <Skeleton className="h-6 w-full" />
-            <Skeleton className="h-6 w-4/5" />
-          </div>
-        ) : topModels.length === 0 ? (
-          <div className="px-4 py-5 text-sm text-muted-foreground">
-            <T>No usage recorded in this period yet.</T>
-          </div>
-        ) : (
-          <div className="divide-y divide-border/40">
-            {topModels.map((model) => {
-              const sharePercent = Math.round(model.tokenShare * 100);
-              return (
-                <div
-                  key={`${model.provider}:${model.model}`}
-                  className="flex flex-col gap-2 px-4 py-3"
-                >
-                  <div className="flex items-center justify-between gap-4 text-sm">
-                    <span className="min-w-0 truncate font-medium text-foreground">
-                      {model.model}
-                    </span>
-                    <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
-                      {formatTokens(model.totalTokens)} · {sharePercent}%
-                    </span>
-                  </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted/60">
-                    <div
-                      className="h-full rounded-full bg-contribution-3 transition-[width] duration-300 ease-out"
-                      style={{ width: `${Math.max(sharePercent, 2)}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
       </SettingsSection>
     </>
   );

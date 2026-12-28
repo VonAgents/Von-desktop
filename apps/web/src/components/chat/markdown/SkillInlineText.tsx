@@ -1,5 +1,6 @@
 import { collectComposerModelMentions } from "@von/client-runtime/composer-model-mentions";
 import type { EnvironmentId, ScopedThreadRef, ServerProviderSkill } from "@von/contracts";
+import { resolveConnectorMention } from "@von/shared/deckMcpToolPresentation";
 import { formatProviderSkillDisplayName } from "@von/shared/inlineSkills";
 import { T, useGT } from "gt-react";
 import { Children, cloneElement, isValidElement, type ReactNode } from "react";
@@ -18,8 +19,10 @@ const CONNECTOR_MENTION_PATTERN = /(?:^|(?<=\s))(Use ([^:\n]+):)(?=\s|$)/g;
 
 export function hasInlineDirectiveChip(text: string): boolean {
   if (SLASH_COMMAND_PREFIX_PATTERN.test(text)) return true;
-  CONNECTOR_MENTION_PATTERN.lastIndex = 0;
-  return CONNECTOR_MENTION_PATTERN.test(text);
+  for (const match of text.matchAll(CONNECTOR_MENTION_PATTERN)) {
+    if (resolveConnectorMention(match[2]?.trim()) !== null) return true;
+  }
+  return false;
 }
 
 function SkillInlineText(props: {
@@ -79,15 +82,16 @@ function SkillInlineText(props: {
     const source = match[1]!;
     const name = match[2]!.trim();
     const start = match.index ?? 0;
-    if (!name) continue;
+    const mention = resolveConnectorMention(name);
+    if (!mention) continue;
     chips.push({
       start,
       end: start + source.length,
       node: (
         <ConnectorChipPopover
-          key={`${start}:connector:${name}`}
-          name={name}
-          logoUrl={null}
+          key={`${start}:connector:${mention.slug}`}
+          name={mention.appName}
+          logoUrl={mention.logoUrl}
           description={null}
           source={source}
         />

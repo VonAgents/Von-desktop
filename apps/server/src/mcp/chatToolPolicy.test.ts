@@ -67,11 +67,12 @@ describe("chatToolPolicy", () => {
     );
   });
 
-  it("includes document, memory, search, and attachment tools for chat", () => {
+  it("includes document, connector, memory, search, and attachment tools for chat", () => {
     const allowedNames = filterMcpToolsForProjectKind(ALL_REPRESENTATIVE_TOOLS, "chat").map(
       (tool) => tool.name,
     );
     expect(allowedNames).toContain("create_document");
+    expect(allowedNames).toContain("connectors_execute");
     expect(allowedNames).toContain("memory_search");
     expect(allowedNames).toContain("memory_save");
     expect(allowedNames).toContain("memory_delete");
@@ -108,7 +109,6 @@ describe("chatToolPolicy", () => {
       "deck_background_wait",
       "request_secret",
       "skills_install",
-      "connectors_execute",
     ];
     for (const toolName of excludedForChat) {
       expect(isMcpToolAllowedForProjectKind(toolName, "chat")).toBe(false);
@@ -168,7 +168,16 @@ describe("chatToolPolicy", () => {
     expect(CLAUDE_CHAT_DISALLOWED_TOOLS).toContain("Edit");
     expect(CLAUDE_CHAT_DISALLOWED_TOOLS).toContain("Write");
     expect(CHAT_DIRECT_MCP_TOOLS.has("create_document")).toBe(true);
+    expect(CHAT_DIRECT_MCP_TOOLS.has("connectors_list")).toBe(true);
+    expect(CHAT_DIRECT_MCP_TOOLS.has("connectors_search_actions")).toBe(true);
+    expect(CHAT_DIRECT_MCP_TOOLS.has("connectors_execute")).toBe(true);
+    expect(CHAT_DIRECT_MCP_TOOLS.has("skills_list")).toBe(true);
+    expect(CHAT_DIRECT_MCP_TOOLS.has("skills_read")).toBe(true);
     expect(CHAT_DIRECT_MCP_TOOLS.has("delegate_task")).toBe(false);
     expect(CHAT_ALLOWED_MCP_TOOLS.has("create_document")).toBe(true);
+    expect(CHAT_ALLOWED_MCP_TOOLS.has("connectors_execute")).toBe(true);
+    expect(CHAT_ALLOWED_MCP_TOOLS.has("skills_list")).toBe(true);
+    expect(CHAT_ALLOWED_MCP_TOOLS.has("skills_read")).toBe(true);
+    expect(CHAT_ALLOWED_MCP_TOOLS.has("skills_install")).toBe(false);
   });
 });

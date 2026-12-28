@@ -1,3 +1,4 @@
+import { isDarkMonochromeConnectorLogoUrl } from "@von/shared/deckMcpToolPresentation";
 import { useGT } from "gt-react";
 import {
   CpuIcon,
@@ -10,7 +11,9 @@ import {
   TerminalIcon,
   TimerIcon,
 } from "lucide-react";
+import { useState } from "react";
 
+import { cn } from "~/lib/utils";
 import { ContextChipPopover } from "../../composer/contextChipParts";
 
 export function SlashCommandIcon(props: { name: string; className?: string }) {
@@ -36,15 +39,34 @@ export function SlashCommandIcon(props: { name: string; className?: string }) {
   }
 }
 
+function ConnectorLogoImage(props: {
+  readonly logoUrl: string;
+  readonly className?: string | undefined;
+}) {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return <PlugIcon aria-hidden="true" className={props.className} />;
+  }
+  return (
+    <img
+      alt=""
+      aria-hidden="true"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      className={cn(
+        props.className ?? "size-[1em] shrink-0 object-contain",
+        isDarkMonochromeConnectorLogoUrl(props.logoUrl) && "dark:invert",
+      )}
+      src={props.logoUrl}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 export function ConnectorIcon(props: { logoUrl: string | null | undefined; className?: string }) {
   if (props.logoUrl) {
     return (
-      <img
-        alt=""
-        aria-hidden="true"
-        className={props.className ?? "size-[1em] shrink-0 object-contain"}
-        src={props.logoUrl}
-      />
+      <ConnectorLogoImage key={props.logoUrl} logoUrl={props.logoUrl} className={props.className} />
     );
   }
   return <PlugIcon aria-hidden="true" className={props.className} />;

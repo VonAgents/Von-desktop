@@ -155,8 +155,11 @@ function parseGitHubUrl(rawUrl: string): {
   return { rawSkillUrl: trimmed };
 }
 
+const FETCH_TIMEOUT_MS = 15_000;
+const FOLDER_DOWNLOAD_CONCURRENCY = 8;
+
 async function fetchTextAsync(url: string): Promise<string> {
-  const response = await undiciFetch(url);
+  const response = await undiciFetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (!response.ok) {
     throw new Error(`Failed to fetch SKILL.md (${response.status}) from ${url}`);
   }
@@ -171,7 +174,8 @@ async function fetchGitHubFolderFilesAsync(
 ): Promise<ReadonlyArray<{ readonly relativePath: string; readonly content: Uint8Array }>> {
   const treeUrl = `https://api.github.com/repos/${owner}/${repo}/git/trees/${branch}?recursive=1`;
   const response = await undiciFetch(treeUrl, {
-    headers: { "User-Agent": "deck-code-skill-installer" },
+    headers: { "User-Agent": "von-skill-installer" },
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   if (!response.ok) return [];
   const data = (await response.json()) as {
@@ -183,30 +187,37 @@ async function fetchGitHubFolderFilesAsync(
   };
   const prefix = subPath ? `${subPath}/` : "";
   const blobs = (data.tree ?? [])
-    .filter(
-      (entry) =>
-        entry.type === "blob" &&
-        typeof entry.path === "string" &&
-        entry.path.startsWith(prefix) &&
-        (entry.size ?? 0) <= 512 * 1024,
-    )
+    .filter((entry) => {
+      if (entry.type !== "blob" || typeof entry.path !== "string") return false;
+      if (!entry.path.startsWith(prefix) || (entry.size ?? 0) > 512 * 1024) return false;
+      const relativePath = prefix ? entry.path.slice(prefix.length) : entry.path;
+      return Boolean(relativePath) && !relativePath.includes("..") && relativePath !== "SKILL.md";
+    })
     .slice(0, 40);
 
   if (blobs.length === 0) return [];
 
   const downloaded: Array<{ readonly relativePath: string; readonly content: Uint8Array }> = [];
-  for (const blob of blobs) {
-    const fullPath = blob.path!;
-    const relativePath = prefix ? fullPath.slice(prefix.length) : fullPath;
-    if (!relativePath || relativePath.includes("..")) continue;
-    const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${fullPath}`;
-    try {
-      const fileRes = await undiciFetch(rawUrl);
-      if (!fileRes.ok) continue;
-      const buf = new Uint8Array(await fileRes.arrayBuffer());
-      downloaded.push({ relativePath, content: buf });
-    } catch {
-      // Skip individual non-essential files if one fails.
+  for (let offset = 0; offset < blobs.length; offset += FOLDER_DOWNLOAD_CONCURRENCY) {
+    const batch = blobs.slice(offset, offset + FOLDER_DOWNLOAD_CONCURRENCY);
+    const results = await Promise.all(
+      batch.map(async (blob) => {
+        const fullPath = blob.path!;
+        const relativePath = prefix ? fullPath.slice(prefix.length) : fullPath;
+        const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${fullPath}`;
+        try {
+          const fileRes = await undiciFetch(rawUrl, {
+            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+          });
+          if (!fileRes.ok) return null;
+          return { relativePath, content: new Uint8Array(await fileRes.arrayBuffer()) };
+        } catch {
+          return null;
+        }
+      }),
+    );
+    for (const item of results) {
+      if (item) downloaded.push(item);
     }
   }
   return downloaded;

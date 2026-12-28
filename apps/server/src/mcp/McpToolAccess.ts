@@ -209,12 +209,21 @@ export const writesOwnerWork = <P, A, E, R>(
   );
 };
 
-/** Requires handler capability checks, not thread control; linked work is refused the same way. */
-export const writesWithCapability = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
+/** Requires handler capability checks, not thread control; linked work is refused unless allowed. */
+export const writesWithCapability = <P, A, E, R>(
+  handle: (params: P) => Effect.Effect<A, E, R>,
+  options?: {
+    readonly linkedCallers?: "allowed";
+  },
+) =>
   declare(
     (params: P) =>
       writingCaller.pipe(
-        Effect.tap((caller) => assertNotLinked(caller, "start work here that is not its link's")),
+        Effect.tap((caller) =>
+          options?.linkedCallers === "allowed"
+            ? Effect.void
+            : assertNotLinked(caller, "start work here that is not its link's"),
+        ),
         Effect.flatMap(() => handle(params)),
       ),
     () => writingCaller,

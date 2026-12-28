@@ -76,10 +76,36 @@ const MAX_TABS = 8;
 const TONES: ReadonlyArray<DeckUiTone> = ["info", "success", "warning", "error"];
 
 function readText(value: unknown, maxLength = MAX_TEXT): string | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return String(value).slice(0, maxLength);
+  }
   return typeof value === "string" && value.trim() !== "" ? value.slice(0, maxLength) : undefined;
 }
 
+function readCellText(value: unknown, maxLength = 400): string | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return String(value).slice(0, maxLength);
+  }
+  if (typeof value === "boolean") {
+    return value ? "true" : "false";
+  }
+  if (typeof value === "string") {
+    return value.slice(0, maxLength);
+  }
+  return undefined;
+}
+
+function readFiniteNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value.trim());
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
 function readTone(value: unknown): DeckUiTone | undefined {
+  if (value === "danger") return "error";
   return TONES.find((tone) => tone === value);
 }
 
@@ -117,8 +143,7 @@ function readBlock(value: unknown, depth: number): DeckUiBlock | null {
       const items = entries.flatMap((entry) => {
         const item = readRecord(entry);
         const label = readText(item?.label, 120);
-        const value =
-          typeof item?.value === "number" && Number.isFinite(item.value) ? item.value : null;
+        const value = readFiniteNumber(item?.value);
         return label && value !== null ? [{ label, value }] : [];
       });
       if (items.length !== entries.length) return null;
@@ -134,7 +159,10 @@ function readBlock(value: unknown, depth: number): DeckUiBlock | null {
       const cells = rows.flatMap((row) => {
         const values = Array.isArray(row) ? row : null;
         if (!values || values.length !== headings.length) return [];
-        const texts = values.flatMap((cell) => readText(cell, 400) ?? []);
+        const texts = values.flatMap((cell) => {
+          const text = readCellText(cell, 400);
+          return text !== undefined ? [text] : [];
+        });
         return texts.length === values.length ? [texts] : [];
       });
       if (cells.length !== rows.length) return null;

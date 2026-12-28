@@ -23,6 +23,7 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@von/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { settleRunTodoLists } from "./todoListSettlement.ts";
 import * as ServerSettings from "../runtime/serverSettings.ts";
 import {
   restartContinuationBlocked,
@@ -703,6 +704,7 @@ export const make = Effect.gen(function* () {
         for (const node of projection.nodes.filter(
           (candidate) =>
             candidate.runId === run.id &&
+            candidate.kind !== "todo_list" &&
             !messageRequestNodeIds.has(candidate.id) &&
             !delegatedTaskNodeIds.has(candidate.id) &&
             (candidate.status === "pending" ||
@@ -763,6 +765,8 @@ export const make = Effect.gen(function* () {
             candidate.type !== "link_request" &&
             // So does a feedback card, answered from what it recorded.
             candidate.type !== "feedback_request" &&
+            // Todo lists are settled below with their plan artifacts and step states.
+            candidate.type !== "todo_list" &&
             // The orchestrator queues a steer the provider never reported reading.
             !(
               candidate.type === "user_message" &&
@@ -789,6 +793,33 @@ export const make = Effect.gen(function* () {
             payload: cancelledItem(item, now),
           });
         }
+        const runTodoLists = yield* projections.getRunTodoLists(projection.thread.id, run.id).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProviderRuntimeRecoveryError({
+                operation: "read-projections",
+                threadId: projection.thread.id,
+                cause,
+              }),
+          ),
+        );
+        const settledTodoLists = yield* settleRunTodoLists({
+          run,
+          todoLists: runTodoLists,
+          status: "cancelled",
+          completedAt: now,
+          allocateEventId,
+        }).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProviderRuntimeRecoveryError({
+                operation: "reconcile",
+                threadId: projection.thread.id,
+                cause,
+              }),
+          ),
+        );
+        events.push(...settledTodoLists);
         // Queued runs and unsent resumes leave no visible turn behind, so there is nothing to explain.
         if (run.status === "queued" || unsentResumeRunIds.includes(run.id)) continue;
         events.push({

@@ -227,7 +227,7 @@ export function QueuedRunsControl({
   const firstPreview = formatQueuedPreview(items[0]?.text ?? "");
   const effectiveMinimized = minimized || tray.collapsedForMenu === true;
   const list = (
-    <ComposerBanner.Scroll className="flex max-h-48 flex-col px-1 py-1">
+    <ComposerBanner.Scroll className="flex max-h-48 flex-col">
       <ComposerBanner.Children
         render={<ol role="list" id={queueListId} />}
         aria-label={gt("Queued prompts")}
@@ -374,44 +374,40 @@ export function QueuedRunsControl({
   }
 
   return (
-    <div
+    <ComposerBanner.Attachment
       aria-label={gt(
         "{count, plural, one {{count} queued message} other {{count} queued messages}}",
         { count: items.length },
       )}
-      data-composer-top-tray="true"
       data-thread-queue="true"
-      className="oc-composer-radius oc-composer-raised oc-composer-outline relative z-10 mb-2 flex min-h-0 w-full flex-col overflow-hidden bg-(--chat-composer-glass-surface) text-foreground text-xs/4 [--composer-banner-icon-column:--spacing(6)] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit]"
     >
-      {liveAnnouncer}
-      <ComposerBanner.Row
-        render={<button type="button" />}
-        aria-label={
-          effectiveMinimized ? gt("Expand queued prompts") : gt("Minimize queued prompts")
-        }
-        aria-expanded={!effectiveMinimized}
-        aria-controls={queueListId}
-        className={cn(
-          "px-2 py-1.5 transition-colors hover:bg-foreground/4 [&:is(button)]:rounded-none",
-          !effectiveMinimized && "border-b border-border/60",
-        )}
-        onPointerDown={(event) => event.preventDefault()}
-        onClick={() => setMinimized((value) => !value)}
-      >
-        <ComposerBanner.Icon>
-          <ListEndIcon />
-        </ComposerBanner.Icon>
-        <ComposerBanner.Content className="font-medium text-foreground/90">
-          {effectiveMinimized && firstPreview
-            ? gt("Queued · {preview}", { preview: firstPreview })
-            : gt("Queued", { $context: "noun, queued prompt stack header" })}
-        </ComposerBanner.Content>
-        <ComposerBanner.Actions>
-          <ComposerBanner.Count>{items.length}</ComposerBanner.Count>
-          <ComposerBanner.ToggleIcon expanded={!effectiveMinimized} />
-        </ComposerBanner.Actions>
-      </ComposerBanner.Row>
-      {!effectiveMinimized ? list : null}
-    </div>
+      <ComposerBanner.Root className="flex min-h-0 flex-col after:shrink-0">
+        {liveAnnouncer}
+        <ComposerBanner.Row
+          render={<button type="button" />}
+          aria-label={
+            effectiveMinimized ? gt("Expand queued prompts") : gt("Minimize queued prompts")
+          }
+          aria-expanded={!effectiveMinimized}
+          aria-controls={queueListId}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => setMinimized((value) => !value)}
+        >
+          <ComposerBanner.Icon>
+            <ListEndIcon />
+          </ComposerBanner.Icon>
+          <ComposerBanner.Content className="text-foreground/90">
+            {effectiveMinimized && firstPreview
+              ? gt("Queued · {preview}", { preview: firstPreview })
+              : gt("Queued", { $context: "noun, queued prompt stack header" })}
+          </ComposerBanner.Content>
+          <ComposerBanner.Actions>
+            <ComposerBanner.Count>{items.length}</ComposerBanner.Count>
+            <ComposerBanner.ToggleIcon expanded={!effectiveMinimized} />
+          </ComposerBanner.Actions>
+        </ComposerBanner.Row>
+        {!effectiveMinimized ? list : null}
+      </ComposerBanner.Root>
+    </ComposerBanner.Attachment>
   );
 }

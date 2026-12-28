@@ -11,6 +11,8 @@ import {
 } from "@von/contracts";
 import type { ToolCallVisibility } from "@von/contracts/settings";
 import {
+  resolveConnectorToolAppNameForAction,
+  resolveConnectorToolLogoUrl,
   resolveT3McpSummaryAction,
   resolveT3McpToolDefinition,
   type DeckMcpToolDefinition,
@@ -182,11 +184,51 @@ function deckToolStatusKey(status: string | undefined) {
     : "other";
 }
 
+function resolveConnectorActionLabel(
+  action: DeckMcpToolSummaryAction,
+  statusKey: ReturnType<typeof deckToolStatusKey>,
+  input: unknown,
+  resolve: MFunctionType,
+): string | undefined {
+  if (
+    action !== "connectors-execute" &&
+    action !== "connectors-search" &&
+    action !== "connectors-list"
+  ) {
+    return undefined;
+  }
+  const app = resolveConnectorToolAppNameForAction(action, input);
+  if (app === null) return undefined;
+  if (action === "connectors-execute") {
+    return resolve(
+      msg(
+        "{status, select, inProgress {Using {app}} completed {Used {app}} failed {Failed to use {app}} declined {Declined to use {app}} stopped {Stopped using {app}} other {Using {app}}}",
+        { status: statusKey, app },
+      ),
+    );
+  }
+  if (action === "connectors-search") {
+    return resolve(
+      msg(
+        "{status, select, inProgress {Searching {app} actions} completed {Searched {app} actions} failed {Failed to search {app} actions} declined {Declined to search {app} actions} stopped {Stopped searching {app} actions} other {Searching {app} actions}}",
+        { status: statusKey, app },
+      ),
+    );
+  }
+  return resolve(
+    msg(
+      "{status, select, inProgress {Checking {app}} completed {Checked {app}} failed {Failed to check {app}} declined {Declined to check {app}} stopped {Stopped checking {app}} other {Checking {app}}}",
+      { status: statusKey, app },
+    ),
+  );
+}
+
 function resolveT3McpToolPresentation(
   definition: DeckMcpToolDefinition | null,
   status: string | undefined,
   data: unknown,
   resolve: MFunctionType,
+  rawInput?: unknown,
 ) {
   if (!definition) return null;
   const detail = definition.labels[3];
@@ -202,6 +244,19 @@ function resolveT3McpToolPresentation(
   const payload = asRecord(data);
   const input =
     asRecord(payload?.arguments) ?? asRecord(payload?.input) ?? asRecord(payload?.rawInput);
+  const statusKey = deckToolStatusKey(status);
+  const connectorLabel = resolveConnectorActionLabel(
+    definition.summaryAction,
+    statusKey,
+    rawInput ?? input,
+    resolve,
+  );
+  if (connectorLabel !== undefined) {
+    return {
+      displayName: connectorLabel,
+      icon: definition.icon,
+    };
+  }
   const urlTarget =
     typeof input?.url === "string" ? sourceControlClients.parseChangeRequestUrl(input.url) : null;
   const number = urlTarget?.link.number ?? input?.number;
@@ -216,7 +271,6 @@ function resolveT3McpToolPresentation(
       ? number
       : null;
   const sentence = deckToolSentence(definition.labels);
-  const statusKey = deckToolStatusKey(status);
   // A tool added to the shared table after `deckToolSentences.ts` was generated.
   const [action, running, completed] = definition.labels;
   const fallbackVerb =
@@ -293,6 +347,65 @@ export function commandlessCommandLabel(
     : null;
 }
 
+const connectorLogoIconCache = new Map<string, ToolActivityIcon>();
+
+function resolveConnectorWorkEntryIcon(
+  entry: Pick<WorkLogPresentationEntry, "label" | "toolTitle" | "toolData" | "structuredPayload">,
+): ToolActivityIcon | undefined {
+  const logoUrl = resolveConnectorToolLogoUrl(workEntryToolName(entry), workEntryToolInput(entry));
+  if (logoUrl === null) return undefined;
+  let cached = connectorLogoIconCache.get(logoUrl);
+  if (cached === undefined) {
+    cached = { _tag: "themed-logo", logoUrl };
+    if (connectorLogoIconCache.size >= 256) connectorLogoIconCache.clear();
+    connectorLogoIconCache.set(logoUrl, cached);
+  }
+  return cached;
+}
+
+/** Resolve the best tool icon for a single timeline entry, preferring connected app logos. */
+export function resolveWorkEntryToolIcon(
+  entry: Pick<
+    WorkLogPresentationEntry,
+    "label" | "toolTitle" | "toolData" | "structuredPayload" | "toolIcon" | "toolSource"
+  >,
+): ToolActivityIcon | undefined {
+  return resolveConnectorWorkEntryIcon(entry) ?? entry.toolIcon ?? entry.toolSource?.icon;
+}
+
+/** Resolve the best icon for a collapsed tool group, preferring executed app logos. */
+export function resolveToolGroupIcon(
+  entries: ReadonlyArray<
+    Pick<
+      WorkLogPresentationEntry,
+      "label" | "toolTitle" | "toolData" | "structuredPayload" | "toolIcon" | "toolSource"
+    >
+  >,
+): ToolActivityIcon | undefined {
+  const executedConnectorIcon = entries.findLast(
+    (entry) =>
+      resolveT3McpSummaryAction(workEntryToolName(entry), workEntryToolInput(entry)) ===
+        "connectors-execute" && resolveConnectorWorkEntryIcon(entry) !== undefined,
+  );
+  if (executedConnectorIcon !== undefined) {
+    return resolveConnectorWorkEntryIcon(executedConnectorIcon);
+  }
+  const anyConnectorIcon = entries.findLast(
+    (entry) => resolveConnectorWorkEntryIcon(entry) !== undefined,
+  );
+  if (anyConnectorIcon !== undefined) {
+    return resolveConnectorWorkEntryIcon(anyConnectorIcon);
+  }
+  const primarySourceEntry = entries.find((entry) => entry.toolSource !== undefined);
+  const primarySourceKey = primarySourceEntry?.toolSource?.key;
+  const primarySourceIcon = primarySourceKey
+    ? (entries.find(
+        (entry) => entry.toolSource?.key === primarySourceKey && entry.toolIcon !== undefined,
+      )?.toolIcon ?? primarySourceEntry?.toolSource?.icon)
+    : undefined;
+  return primarySourceIcon ?? entries.findLast((entry) => entry.toolIcon !== undefined)?.toolIcon;
+}
+
 export function resolveWorkEntryToolPresentation(
   entry: Pick<
     WorkLogPresentationEntry,
@@ -301,10 +414,8 @@ export function resolveWorkEntryToolPresentation(
   fallbackStatus?: "inProgress" | "completed",
   resolve: MFunctionType = mFallback,
 ) {
-  const definition = resolveT3McpToolDefinition(
-    workEntryToolName(entry),
-    workEntryToolInput(entry),
-  );
+  const toolInput = workEntryToolInput(entry);
+  const definition = resolveT3McpToolDefinition(workEntryToolName(entry), toolInput);
   const output = workEntryToolOutput(entry);
   const failed = definition !== null && deckToolResultIndicatesFailure(output);
   const status = entry.toolLifecycleStatus ?? fallbackStatus;
@@ -313,6 +424,7 @@ export function resolveWorkEntryToolPresentation(
     failed ? "failed" : status,
     entry.toolData,
     resolve,
+    toolInput,
   );
   if (definition === null || presentation === null || failed || status !== "completed") {
     return presentation;
@@ -814,6 +926,7 @@ function summaryActionPriority(action: ToolGroupAction | DeckMcpToolSummaryActio
     case "attachment-prepare":
     case "attachment-discard":
     case "attachment-send":
+    case "connectors-execute":
       return 0;
     case "other":
     case "update":

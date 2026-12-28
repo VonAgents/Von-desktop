@@ -660,7 +660,12 @@ const layerTaskFolders = TaskFolders.layer.pipe(
   Layer.provide(layerGitWorkflow),
 );
 
+const layerConnectorService = ConnectorService.layer.pipe(
+  Layer.provideMerge(SupabaseAuthService.layer),
+);
+
 const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
+  Layer.provide(layerConnectorService),
   Layer.provide(
     WorkflowForge.layer.pipe(
       Layer.provide(layerIssueService),
@@ -985,7 +990,7 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(layerPullRequestService),
   Layer.provide(layerThreadIssueService),
   Layer.provide(layerIssueService),
-  Layer.provide(ConnectorService.layer.pipe(Layer.provideMerge(SupabaseAuthService.layer))),
+  Layer.provide(layerConnectorService),
   Layer.provide(SkillRegistryService.layer),
   // The same activity instance RunExecutionService reports to, by layer memoization.
   Layer.provide(

@@ -48,7 +48,13 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import * as MemoryStore from "../../../memory/MemoryStore.ts";
-import { newCommandId, readCaller, resolveProjectId, unavailable } from "../../threadAccess.ts";
+import {
+  loadCaller,
+  newCommandId,
+  readCaller,
+  resolveProjectId,
+  unavailable,
+} from "../../threadAccess.ts";
 import { ProjectToolkit } from "./tools.ts";
 
 const isAboveCeilingError = Schema.is(OrchestratorRuntimeModeAboveCeilingError);
@@ -667,7 +673,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   ),
   memory_search: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
-      const context = yield* readCaller();
+      const context = yield* loadCaller();
       const projectId = Option.getOrUndefined(
         yield* Effect.option(resolveProjectId(context, input.projectId)),
       );
@@ -682,7 +688,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       return { memories };
     }),
   ),
-  memory_save: McpToolAccess.writes(
+  memory_save: McpToolAccess.writesWithCapability(
     (input) =>
       Effect.gen(function* () {
         const memory = yield* MemoryStore.MemoryStore;
@@ -690,7 +696,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         if (!enabled) {
           return { saved: false, created: false, reason: "Memory is turned off." };
         }
-        const context = yield* readCaller();
+        const context = yield* loadCaller();
         const scope = input.scope ?? (input.projectId !== undefined ? "project" : "global");
         const projectId =
           scope === "project"
@@ -710,7 +716,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       }),
     { linkedCallers: "allowed" },
   ),
-  memory_delete: McpToolAccess.writes(
+  memory_delete: McpToolAccess.writesWithCapability(
     (input) =>
       Effect.gen(function* () {
         const memory = yield* MemoryStore.MemoryStore;

@@ -71,7 +71,6 @@ import {
   MessagesSquareIcon,
   Minimize2Icon,
   ChevronDownIcon,
-  ChevronRightIcon,
 } from "lucide-react";
 import { Skeleton } from "../../ui/skeleton";
 import { ExpandedImagePreview } from "../media/ExpandedImagePreview";
@@ -668,7 +667,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
           next.delete(runId);
           return next;
         });
-      }, 210);
+      }, 300);
       closeRunTimersRef.current.set(runId, timer);
       return;
     }
@@ -690,7 +689,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
         next.delete(runId);
         return next;
       });
-    }, 220);
+    }, 300);
     openRunTimersRef.current.set(runId, timer);
     setExpandedRunIds((existing) => new Set(existing).add(runId));
   };
@@ -734,7 +733,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
           next.delete(groupId);
           return next;
         });
-      }, 210);
+      }, 300);
       closeGroupTimersRef.current.set(groupId, timer);
       return;
     }
@@ -1001,7 +1000,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
           next.delete(groupId);
           return next;
         });
-      }, 210);
+      }, 300);
       autoCloseTimersRef.current.set(groupId, timer);
     }
   }, [autoClosingLiveDetails]);
@@ -1274,6 +1273,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
     liveFollowEnabled &&
     fullscreenAppRowId === null &&
     !prefersReducedMotion;
+  const activeMaintainVisibleContentPosition = smoothFollowActive
+    ? { data: true, size: false }
+    : maintainVisibleContentPosition;
   const smoothFollowActiveRef = useRef(smoothFollowActive);
   const smoothScrollRef = useRef<SmoothStreamScrollController | null>(null);
   // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- keeps the imperative scroll-glide loop in sync with follow eligibility and cancels it immediately when paused
@@ -1758,8 +1760,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
         navigation.source === "command" ||
         navigation.source === "touch" ||
         navigation.source === "scroll" ||
-        (navigation.source === "wheel" && navigation.direction === "up") ||
-        (navigation.source === "key" && navigation.direction === "up") ||
+        navigation.source === "wheel" ||
+        navigation.source === "key" ||
         (navigation.source === "pointer" && navigation.onScrollbar)
       ) {
         smoothScroll?.cancel();
@@ -1994,7 +1996,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
               maintainVisibleContentPosition={
                 findActive || citationPositioning || restoringThreadPosition
                   ? false
-                  : maintainVisibleContentPosition
+                  : activeMaintainVisibleContentPosition
               }
               maintainScrollAtEndThreshold={1}
               onScroll={handleScroll}
@@ -2003,7 +2005,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
               // Keyboard scrolling only moves the focused element; F6 and clicks land here.
               tabIndex={-1}
               data-workspace-focus-default
-              className="messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]"
+              className="messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-none [overflow-anchor:none]"
               ListHeaderComponent={listHeader}
               ListFooterComponent={timelineListFooter}
             />
@@ -2433,11 +2435,12 @@ function AttemptFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "at
         aria-busy={loading}
         className="flex w-full cursor-pointer select-none items-center gap-2 rounded-md border border-border/60 bg-muted/20 px-2.5 py-2 text-left transition-colors hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
       >
-        {row.expanded ? (
-          <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
-        ) : (
-          <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
-        )}
+        <ChevronDownIcon
+          className={cn(
+            "size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 ease-out",
+            row.expanded ? "rotate-0" : "-rotate-90",
+          )}
+        />
         <span className="text-xs font-medium text-foreground/80">
           {row.label}
           {error ? ` · ${error}` : ""}

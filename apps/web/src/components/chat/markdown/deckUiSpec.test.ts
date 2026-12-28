@@ -46,4 +46,26 @@ describe("readDeckUiSpec", () => {
       readDeckUiSpec(JSON.stringify({ blocks: [{ type: "table", columns: ["c"], rows }] })),
     ).toBeNull();
   });
+
+  it("coerces numeric values, numeric bar strings, and empty/boolean table cells", () => {
+    expect(
+      readDeckUiSpec(
+        JSON.stringify({
+          title: "Metrics",
+          blocks: [
+            { type: "stat", label: "Count", value: 42, tone: "danger" },
+            { type: "bars", items: [{ label: "A", value: "12.5" }] },
+            { type: "table", columns: ["Item", "N", "Note", "Ok"], rows: [["x", 3, "", true]] },
+          ],
+        }),
+      ),
+    ).toEqual({
+      title: "Metrics",
+      blocks: [
+        { type: "stat", label: "Count", value: "42", tone: "error" },
+        { type: "bars", items: [{ label: "A", value: 12.5 }] },
+        { type: "table", columns: ["Item", "N", "Note", "Ok"], rows: [["x", "3", "", "true"]] },
+      ],
+    });
+  });
 });

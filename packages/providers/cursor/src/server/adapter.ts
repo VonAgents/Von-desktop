@@ -1871,6 +1871,10 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               completedAt: input.completed ? now : null,
             },
           });
+          const planCompleted =
+            input.completed &&
+            steps.length > 0 &&
+            steps.every((step) => step.status === "completed");
           yield* emitProviderEvent({
             type: "plan.updated",
             driver: CursorAgentSdk.CURSOR_PROVIDER,
@@ -1880,7 +1884,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               runId: input.context.input.runId,
               nodeId,
               kind: "todo_list",
-              status: input.completed ? "active" : "draft",
+              status: planCompleted ? "completed" : input.completed ? "active" : "draft",
               steps: [...steps],
             },
           });

@@ -226,7 +226,7 @@ const MemorySearchTool = Tool.make("memory_search", {
 const MemorySaveTool = Tool.make("memory_save", {
   ...memoryShared,
   description:
-    "Save one short, durable memory note: a crisp `title` (2-5 words) and a clean rewritten `content` sentence. Only save lasting facts, preferences, or project decisions: never one-off tasks, typos pasted verbatim, secrets, passwords, or completed errands. Omit `projectId` for personal/global preferences; set `scope` to `'project'` for facts that belong only to this project. Saving the same title updates the existing entry in place.",
+    "Save one short, durable memory note whenever the user shares a lasting fact, preference, workflow habit, or project decision worth remembering in future conversations: a crisp `title` (2-5 words) and a clean rewritten `content` sentence. Never save one-off tasks, typos pasted verbatim, secrets, passwords, or completed errands. Omit `projectId` for personal/global preferences; set `scope` to `'project'` for facts that belong only to this project. Saving the same title updates the existing entry in place.",
   parameters: Schema.Struct({
     id: Schema.optional(MemoryId),
     title: TrimmedNonEmptyString.check(Schema.isMaxLength(MEMORY_TITLE_MAX_LENGTH)),

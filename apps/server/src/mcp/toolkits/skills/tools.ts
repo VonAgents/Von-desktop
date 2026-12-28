@@ -29,18 +29,19 @@ export const SkillsToolkit = Toolkit.make(
 
   Tool.make("skills_read", {
     ...shared,
-    description: "Read a skill's SKILL.md instructions and file list by skillId.",
+    description:
+      "Read a skill's SKILL.md instructions and file list by skillId. Long skills are paginated via offset and nextOffset.",
     parameters: Schema.Struct({
       skillId: TrimmedNonEmptyString,
       projectPath: Schema.optional(Schema.String),
+      offset: Schema.optional(Schema.Number),
     }),
     success: Schema.Unknown,
   }).annotate(Tool.Destructive, false),
 
   Tool.make("skills_create", {
     ...shared,
-    description:
-      "Create a new reusable SKILL.md skill on disk so it appears in Customize → Skills.",
+    description: "Create a new reusable SKILL.md skill on disk.",
     parameters: Schema.Struct({
       name: TrimmedNonEmptyString,
       description: Schema.String,

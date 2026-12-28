@@ -53,6 +53,8 @@ export interface ComposioConnectedAccountItem {
   readonly user_id?: string;
   readonly alias?: string | null;
   readonly word_id?: string | null;
+  readonly created_at?: string;
+  readonly updated_at?: string;
   readonly toolkit?: { readonly slug?: string };
   readonly auth_config?: {
     readonly id?: string;
@@ -71,12 +73,16 @@ export interface ComposioToolItem {
 
 const isComposioHttpError = Schema.is(ComposioHttpError);
 
+const DEFAULT_TIMEOUT_MS = 20_000;
+const EXECUTE_TIMEOUT_MS = 45_000;
+
 async function fetchComposioJson<T>(
   auth: ComposioAuth,
   path: string,
   init?: {
     readonly method?: "GET" | "POST" | "DELETE";
     readonly body?: unknown;
+    readonly timeoutMs?: number;
   },
 ): Promise<T> {
   const isProxy = typeof auth !== "string";
@@ -96,6 +102,7 @@ async function fetchComposioJson<T>(
       ...(init?.body !== undefined ? { "content-type": "application/json" } : {}),
     },
     ...(init?.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+    signal: AbortSignal.timeout(init?.timeoutMs ?? DEFAULT_TIMEOUT_MS),
   });
   const text = await response.text();
   if (!response.ok) {
@@ -120,6 +127,7 @@ const requestJson = <T>(
   init?: {
     readonly method?: "GET" | "POST" | "DELETE";
     readonly body?: unknown;
+    readonly timeoutMs?: number;
   },
 ): Effect.Effect<T, ComposioHttpError> =>
   Effect.tryPromise({
@@ -207,7 +215,11 @@ export const ensureManagedAuthConfig = Effect.fn("ComposioClient.ensureManagedAu
       auth,
       `/auth_configs?${params.toString()}`,
     );
-    const active = (existing.items ?? []).find((item) => !item.is_disabled);
+    const items = existing.items ?? [];
+    const active =
+      items.find((item) => !item.is_disabled && item.is_composio_managed === false) ??
+      items.find((item) => !item.is_disabled && item.is_composio_managed === true) ??
+      items.find((item) => !item.is_disabled);
     if (active) return active.id;
 
     const created = yield* requestJson<{
@@ -269,6 +281,7 @@ export const executeTool = (
     readonly successful?: boolean;
   }>(auth, `/tools/execute/${encodeURIComponent(input.toolSlug)}`, {
     method: "POST",
+    timeoutMs: EXECUTE_TIMEOUT_MS,
     body: {
       user_id: input.userId,
       ...(input.connectedAccountId ? { connected_account_id: input.connectedAccountId } : {}),

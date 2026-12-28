@@ -941,14 +941,14 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "text-generation-model",
     title: msg("Text generation model"),
-    to: "/settings/threads",
+    to: "/settings/chat",
     scope: "project-defaults",
     searchTerms: [msg("generated thread titles source control content default provider")],
   },
   {
     id: "thread-title-instructions",
     title: msg("Thread title instructions"),
-    to: "/settings/threads",
+    to: "/settings/chat",
     scope: "project-defaults",
     searchTerms: [msg("generated thread titles prompt custom style naming rename regenerate")],
   },
@@ -1557,7 +1557,7 @@ const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
 // Section anchors that moved but are not search results themselves.
 const MOVED_SECTION_ANCHORS: Readonly<Record<string, SettingsPath>> = {
   "authorized-clients": "/settings/access",
-  "text-generation": "/settings/threads",
+  "text-generation": "/settings/chat",
   about: "/settings/about",
 };
 

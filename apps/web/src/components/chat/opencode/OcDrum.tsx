@@ -178,6 +178,7 @@ export function OcDrum({
               style={{
                 top: faceY,
                 height: lineHeight,
+                lineHeight: `${lineHeight}px`,
                 paddingInlineStart: lead,
                 width: "max-content",
               }}

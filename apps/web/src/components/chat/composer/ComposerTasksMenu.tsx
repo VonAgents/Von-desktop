@@ -1,9 +1,10 @@
 import type { OrchestrationV2PlanStep } from "@von/contracts";
 import { useGT } from "gt-react";
-import { CheckCircle2Icon, CircleIcon, ListTodoIcon, Loader2Icon } from "lucide-react";
+import { ListTodoIcon, SquareIcon } from "lucide-react";
 import { memo } from "react";
 
 import { cn } from "~/lib/utils";
+import { WorkingSquaresIcon } from "../../threads/ThreadStatusIndicators";
 import { ComposerBanner } from "./ComposerBanner";
 
 export const ComposerTasksMenu = memo(function ComposerTasksMenu(props: {
@@ -23,8 +24,12 @@ export const ComposerTasksMenu = memo(function ComposerTasksMenu(props: {
     steps.find((step) => step.status === "pending");
 
   const list = (
-    <ComposerBanner.Scroll className="flex max-h-48 flex-col px-1 py-1">
-      <ComposerBanner.Children render={<ul role="list" />} aria-label={gt("Agent tasks")}>
+    <ComposerBanner.Scroll className="flex max-h-48 flex-col">
+      <ComposerBanner.Children
+        render={<ul role="list" />}
+        aria-label={gt("Agent tasks")}
+        className="pb-1"
+      >
         {explanation ? (
           <ComposerBanner.Row render={<li />}>
             <ComposerBanner.Icon />
@@ -34,14 +39,35 @@ export const ComposerTasksMenu = memo(function ComposerTasksMenu(props: {
           </ComposerBanner.Row>
         ) : null}
         {steps.map((step) => (
-          <ComposerBanner.Row render={<li />} key={`${step.status}:${step.text}`}>
+          <ComposerBanner.Row render={<li />} key={step.id}>
             <ComposerBanner.Icon>
               {step.status === "completed" ? (
-                <CheckCircle2Icon className="text-success" />
+                <svg
+                  aria-hidden
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <rect
+                    width="18"
+                    height="18"
+                    x="3"
+                    y="3"
+                    rx="2"
+                    strokeWidth={2}
+                    className="stroke-muted-foreground/50"
+                  />
+                  <path
+                    d="m8.5 12.25 2.25 2.25 4.75-4.75"
+                    strokeWidth={2.5}
+                    className="stroke-success"
+                  />
+                </svg>
               ) : step.status === "running" ? (
-                <Loader2Icon className="animate-spin text-primary" />
+                <WorkingSquaresIcon className="text-foreground" />
               ) : (
-                <CircleIcon className="text-muted-foreground/60" />
+                <SquareIcon className="text-muted-foreground/50" />
               )}
             </ComposerBanner.Icon>
             <ComposerBanner.Content
@@ -62,41 +88,37 @@ export const ComposerTasksMenu = memo(function ComposerTasksMenu(props: {
     </ComposerBanner.Scroll>
   );
 
-  if (embedded) return list;
+  if (embedded) {
+    return list;
+  }
 
   return (
-    <div
-      data-composer-top-tray="true"
-      data-composer-tasks-drawer="true"
-      className="oc-composer-radius oc-composer-raised oc-composer-outline relative z-10 mb-2 flex min-h-0 w-full flex-col overflow-hidden bg-(--chat-composer-glass-surface) text-foreground text-xs/4 [--composer-banner-icon-column:--spacing(6)] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit]"
-    >
-      <ComposerBanner.Row
-        render={<button type="button" />}
-        aria-label={minimized ? gt("Expand tasks") : gt("Minimize tasks")}
-        aria-expanded={!minimized}
-        className={cn(
-          "px-2 py-1.5 transition-colors hover:bg-foreground/4 [&:is(button)]:rounded-none",
-          !minimized && "border-b border-border/60",
-        )}
-        onPointerDown={(event) => event.preventDefault()}
-        onClick={onToggleMinimized}
-      >
-        <ComposerBanner.Icon>
-          <ListTodoIcon />
-        </ComposerBanner.Icon>
-        <ComposerBanner.Content className="font-medium text-foreground/90">
-          {minimized && current
-            ? gt("Tasks · {current}", { current: current.text })
-            : gt("Tasks", { $context: "noun, agent task list header" })}
-        </ComposerBanner.Content>
-        <ComposerBanner.Actions>
-          <ComposerBanner.Count>
-            {done}/{total}
-          </ComposerBanner.Count>
-          <ComposerBanner.ToggleIcon expanded={!minimized} />
-        </ComposerBanner.Actions>
-      </ComposerBanner.Row>
-      {!minimized ? list : null}
-    </div>
+    <ComposerBanner.Attachment data-composer-tasks-drawer="true">
+      <ComposerBanner.Root className="flex min-h-0 flex-col after:shrink-0">
+        <ComposerBanner.Row
+          render={<button type="button" />}
+          aria-label={minimized ? gt("Expand tasks") : gt("Minimize tasks")}
+          aria-expanded={!minimized}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={onToggleMinimized}
+        >
+          <ComposerBanner.Icon>
+            <ListTodoIcon />
+          </ComposerBanner.Icon>
+          <ComposerBanner.Content className="text-foreground/90">
+            {minimized && current
+              ? gt("Tasks · {current}", { current: current.text })
+              : gt("Tasks", { $context: "noun, agent task list header" })}
+          </ComposerBanner.Content>
+          <ComposerBanner.Actions>
+            <ComposerBanner.Count>
+              {done}/{total}
+            </ComposerBanner.Count>
+            <ComposerBanner.ToggleIcon expanded={!minimized} />
+          </ComposerBanner.Actions>
+        </ComposerBanner.Row>
+        {!minimized ? list : null}
+      </ComposerBanner.Root>
+    </ComposerBanner.Attachment>
   );
 });

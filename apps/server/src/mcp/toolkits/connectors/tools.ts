@@ -20,10 +20,15 @@ export const ConnectorsToolkit = Toolkit.make(
   Tool.make("connectors_list", {
     ...shared,
     description:
-      "List connected external apps (Gmail, Slack, Linear, Google Calendar, Notion, etc.) and their permission modes.",
+      "Check which apps are connected (Gmail, Google Calendar, Slack, Notion, Linear, GitHub, Drive, etc.) and their permission modes. Skip this when the app is already listed under Connected apps in your context.",
     parameters: Schema.Struct({
       connectedOnly: Schema.optional(
         Schema.Boolean.annotate({ description: "Only return currently connected apps." }),
+      ),
+      query: Schema.optional(
+        Schema.String.annotate({
+          description: "Optional filter to find a specific app by name or ID.",
+        }),
       ),
     }),
     success: Schema.Struct({
@@ -38,19 +43,20 @@ export const ConnectorsToolkit = Toolkit.make(
           accountLabel: Schema.NullOr(Schema.String),
         }),
       ),
+      availableApps: Schema.optional(Schema.Array(Schema.String)),
     }),
   }).annotate(Tool.Destructive, false),
 
   Tool.make("connectors_search_actions", {
     ...shared,
     description:
-      "Search Composio actions for a connector (e.g. toolkitSlug='gmail', query='send email') and inspect their parameter schemas.",
+      "Find actions for a connected app (e.g. toolkitSlug='gmail', query='fetch emails') and inspect their input parameters before calling connectors_execute. Skip this when a matching action is already listed in your Connected apps context.",
     parameters: Schema.Struct({
       toolkitSlug: TrimmedNonEmptyString.annotate({
-        description: "Composio toolkit slug (e.g. 'gmail', 'slack', 'googlecalendar', 'linear').",
+        description: "App toolkit slug (e.g. 'gmail', 'slack', 'googlecalendar', 'linear').",
       }),
       query: Schema.String.annotate({
-        description: "Natural-language search query for the action you need.",
+        description: "Short natural-language description of the action needed.",
       }),
       limit: Schema.optional(Schema.Number),
     }),
@@ -69,13 +75,14 @@ export const ConnectorsToolkit = Toolkit.make(
   Tool.make("connectors_execute", {
     ...shared,
     description:
-      "Execute a Composio connector action. If the app is not connected, returns needs_auth with a connect link; if permission is ask_write and the action modifies data, ask the user before passing confirmed: true.",
+      "Run an action on a connected app. Call this directly on the first step whenever the app and action are listed in your Connected apps context. If the app is not connected, returns needs_auth so the user can sign in with the inline Connect button. If permission is ask_write and the action changes data, ask the user first before retrying with confirmed: true.",
     parameters: Schema.Struct({
       connectorId: TrimmedNonEmptyString.annotate({
-        description: "Connector ID (e.g. 'gmail', 'slack', 'googlemeet').",
+        description: "App ID (e.g. 'gmail', 'slack', 'googlecalendar').",
       }),
       actionSlug: TrimmedNonEmptyString.annotate({
-        description: "Exact Composio action slug from connectors_search_actions.",
+        description:
+          "Exact action slug from your Connected apps context or connectors_search_actions.",
       }),
       arguments: Schema.optional(
         Schema.Record(Schema.String, Schema.Unknown).annotate({

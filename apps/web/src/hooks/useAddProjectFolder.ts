@@ -108,12 +108,15 @@ export function useAddProjectFolder() {
     }
   };
 
-  const addAndOpenProject = async (input: {
+  const addProjectAtPath = async (input: {
     readonly environmentId: EnvironmentId;
     readonly rawCwd: string;
     readonly platform: string;
     readonly draftId: DraftId | null;
-  }) => {
+    readonly title?: string;
+    readonly openAfter?: boolean;
+  }): Promise<boolean> => {
+    const openAfter = input.openAfter ?? true;
     const environment = environments.find(
       (candidate) => candidate.environmentId === input.environmentId,
     );
@@ -127,7 +130,7 @@ export function useAddProjectFolder() {
             : gt("The selected environment is not connected."),
         }),
       );
-      return;
+      return false;
     }
 
     if (isUnsupportedWindowsProjectPath(input.rawCwd.trim(), input.platform)) {
@@ -138,11 +141,11 @@ export function useAddProjectFolder() {
           description: gt("Windows-style paths are only supported on Windows."),
         }),
       );
-      return;
+      return false;
     }
 
     const cwd = resolveProjectPathForDispatch(input.rawCwd, null);
-    if (cwd.length === 0) return;
+    if (cwd.length === 0) return false;
 
     const existing = findProjectByPath(
       projects.filter((project) => project.environmentId === input.environmentId),
@@ -167,6 +170,8 @@ export function useAddProjectFolder() {
         }
       }
 
+      if (!openAfter) return true;
+
       if (input.draftId !== null) {
         await openProjectAfterAdd({
           projectRef: scopeProjectRef(existing.environmentId, existing.id),
@@ -174,7 +179,7 @@ export function useAddProjectFolder() {
           draftId: input.draftId,
           failureTitle: gt("Failed to open project"),
         });
-        return;
+        return true;
       }
 
       const latestThread = getLatestThreadForProject(
@@ -205,7 +210,7 @@ export function useAddProjectFolder() {
           );
         }
       }
-      return;
+      return true;
     }
 
     if (!readEnvironmentScope(input.environmentId, AuthOrchestrationOperateScope)) {
@@ -216,7 +221,7 @@ export function useAddProjectFolder() {
           description: gt("This connection cannot add projects."),
         }),
       );
-      return;
+      return false;
     }
 
     const projectId = newProjectId();
@@ -224,7 +229,7 @@ export function useAddProjectFolder() {
       environmentId: input.environmentId,
       input: {
         projectId,
-        title: inferProjectTitleFromPath(cwd),
+        title: input.title?.trim() || inferProjectTitleFromPath(cwd),
         workspaceRoot: cwd,
         createWorkspaceRootIfMissing: true,
         defaultModelSelection: null,
@@ -242,27 +247,37 @@ export function useAddProjectFolder() {
           }),
         );
       }
-      return;
+      return false;
     }
 
-    await openProjectAfterAdd({
-      projectRef: scopeProjectRef(input.environmentId, projectId),
-      project: null,
-      draftId: input.draftId,
-      failureTitle: gt("Failed to add project"),
-    });
+    if (openAfter) {
+      await openProjectAfterAdd({
+        projectRef: scopeProjectRef(input.environmentId, projectId),
+        project: null,
+        draftId: input.draftId,
+        failureTitle: gt("Failed to add project"),
+      });
+    }
+    return true;
   };
 
-  const pickAndAddProjectFolder = async (input?: { readonly draftId?: DraftId | null }) => {
-    const draftId = input?.draftId ?? null;
-    if (pickingRef.current) return;
-
-    if (!window.desktopBridge) {
-      openCommandPalette({ open: "add-project", ...(draftId ? { draftId } : {}) });
-      return;
-    }
+  const pickProjectFolder = async (
+    requestedEnvironmentId?: EnvironmentId | null,
+  ): Promise<{
+    readonly environmentId: EnvironmentId;
+    readonly rawCwd: string;
+    readonly platform: string;
+  } | null> => {
+    if (pickingRef.current || !window.desktopBridge) return null;
 
     const targetEnvironment =
+      (requestedEnvironmentId
+        ? environments.find(
+            (env) =>
+              env.environmentId === requestedEnvironmentId &&
+              canCreateProjectInEnvironment(env.connection.phase),
+          )
+        : undefined) ??
       environments.find(
         (env) =>
           env.environmentId === primaryEnvironmentId &&
@@ -271,10 +286,7 @@ export function useAddProjectFolder() {
       environments.find((env) => canCreateProjectInEnvironment(env.connection.phase)) ??
       null;
 
-    if (!targetEnvironment) {
-      openCommandPalette({ open: "add-project", ...(draftId ? { draftId } : {}) });
-      return;
-    }
+    if (!targetEnvironment) return null;
 
     const targetEnvironmentId = targetEnvironment.environmentId;
     const targetPlatform = getEnvironmentBrowsePlatform(
@@ -316,13 +328,13 @@ export function useAddProjectFolder() {
           Object.keys(pickerOptions).length > 0 ? pickerOptions : undefined,
         )) ?? null;
     } catch {
-      return;
+      return null;
     } finally {
       pickingRef.current = false;
       setIsPickingProjectFolder(false);
     }
 
-    if (!pickedPath) return;
+    if (!pickedPath) return null;
 
     if (parseWslUncPath(pickedPath)) {
       if (desktopWslState === null) {
@@ -368,27 +380,49 @@ export function useAddProjectFolder() {
             description: gt("Start the matching WSL backend, then choose the folder again."),
           }),
         );
-        return;
+        return null;
       }
-      await addAndOpenProject({
+      return {
         environmentId: selection.environmentId,
         rawCwd: selection.linuxPath,
         platform: "Linux",
-        draftId,
-      });
-      return;
+      };
     }
 
-    await addAndOpenProject({
+    return {
       environmentId: targetEnvironmentId,
       rawCwd: pickedPath,
       platform: targetPlatform,
+    };
+  };
+
+  const pickAndAddProjectFolder = async (input?: { readonly draftId?: DraftId | null }) => {
+    const draftId = input?.draftId ?? null;
+    if (pickingRef.current) return;
+
+    if (!window.desktopBridge) {
+      openCommandPalette({ open: "add-project", ...(draftId ? { draftId } : {}) });
+      return;
+    }
+
+    const picked = await pickProjectFolder();
+    if (!picked) {
+      if (!environments.some((env) => canCreateProjectInEnvironment(env.connection.phase))) {
+        openCommandPalette({ open: "add-project", ...(draftId ? { draftId } : {}) });
+      }
+      return;
+    }
+
+    await addProjectAtPath({
+      ...picked,
       draftId,
     });
   };
 
   return {
     isPickingProjectFolder,
+    pickProjectFolder,
+    addProjectAtPath,
     pickAndAddProjectFolder,
   };
 }

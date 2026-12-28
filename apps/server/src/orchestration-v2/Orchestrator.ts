@@ -86,6 +86,7 @@ import {
   isNotebookProject,
 } from "@von/contracts";
 import * as KeyedLock from "@von/shared/KeyedLock";
+import { settleRunTodoLists } from "./todoListSettlement.ts";
 import { modelSelectionsEqual } from "@von/shared/model";
 import { expandAssistantCitationsForProvider } from "@von/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
@@ -13528,7 +13529,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
         nodes: new Map(
           input.projection.nodes
-            .filter((node) => node.runId === run.id && !delegatedNodeIds.has(node.id))
+            .filter(
+              (node) =>
+                node.runId === run.id &&
+                !delegatedNodeIds.has(node.id) &&
+                node.kind !== "todo_list",
+            )
             .map((node) => [node.id, node]),
         ),
         turnItems: new Map(),
@@ -13545,7 +13551,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         linkedChildThreadIds: new Set([run.threadId]),
       },
     }).pipe(mapDispatchError(input.command));
-    yield* Ref.update(input.events, (events) => [...events, ...cascaded]);
+    const runTodoLists = yield* projectionStore
+      .getRunTodoLists(run.threadId, run.id)
+      .pipe(mapDispatchError(input.command));
+    const settledTodoLists = yield* settleRunTodoLists({
+      run,
+      todoLists: runTodoLists,
+      status: "interrupted",
+      completedAt: input.now,
+      allocateEventId: () =>
+        idAllocator.allocate.event({
+          threadId: input.command.threadId,
+          commandId: input.command.commandId,
+        }),
+    }).pipe(mapDispatchError(input.command));
+    yield* Ref.update(input.events, (events) => [...events, ...cascaded, ...settledTodoLists]);
     for (const request of input.projection.runtimeRequests) {
       if (
         request.status !== "pending" ||

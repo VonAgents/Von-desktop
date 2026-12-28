@@ -314,7 +314,7 @@
 }
 
 .oc-thought-body-enter {
-  animation: oc-thought-fade-in 120ms var(--oc-ease-out) both;
+  animation: oc-thought-fade-in 180ms var(--oc-ease-out) both;
 }
 
 .oc-thought-prose {
@@ -385,16 +385,16 @@
 @keyframes oc-work-entry-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translate3d(0, 10px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .oc-work-entry-enter {
-  animation: oc-work-entry-in 200ms var(--oc-ease-out) both;
+  animation: oc-work-entry-in 260ms var(--oc-ease-out) both;
 }
 
 @keyframes oc-turn-fold-in {
@@ -460,8 +460,7 @@
   left: 0;
   right: 0;
   white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
+  display: block;
 }
 
 /* ── InlineSwap (inline.rs) ──────────────────────────────────────── */
@@ -556,6 +555,32 @@
   color: var(--oc-muted);
 }
 
+.oc-shimmer-lead {
+  display: inline-block;
+  height: 16px;
+  line-height: 16px;
+  font-weight: 520;
+  color: color-mix(in srgb, var(--oc-text) 74%, transparent);
+}
+
+.oc-shimmer-lead .oc-shimmer-text {
+  display: block;
+  line-height: 16px;
+}
+
+.oc-working-timer {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 440;
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--oc-text);
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
 .oc-shimmer-window {
   position: absolute;
   inset: 0;
@@ -570,8 +595,20 @@
   bottom: 0;
   left: calc(-1 * var(--oc-shimmer-band, 140px));
   width: calc(100% + var(--oc-shimmer-band, 140px));
-  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 50%, transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0%, #000 50%, transparent 100%);
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(0, 0, 0, 0.92) 42%,
+    rgba(0, 0, 0, 0.92) 58%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(0, 0, 0, 0.92) 42%,
+    rgba(0, 0, 0, 0.92) 58%,
+    transparent 100%
+  );
   -webkit-mask-size: var(--oc-shimmer-band, 140px) 100%;
   mask-size: var(--oc-shimmer-band, 140px) 100%;
   -webkit-mask-repeat: no-repeat;
@@ -588,7 +625,7 @@
   width: 100%;
   height: 100%;
   padding-left: var(--oc-shimmer-band, 140px);
-  color: color-mix(in srgb, var(--oc-text) 85%, var(--oc-muted));
+  color: var(--oc-text);
   animation: oc-shimmer-counter var(--oc-shimmer-dur, 1.4s) linear infinite;
   will-change: transform;
 }
@@ -1462,12 +1499,7 @@
   }
 }
 
-/* ── Constrained / no-GPU fallbacks: skip shimmer masks, keep calm opacity motion ── */
-html[data-oc-perf="constrained"] .oc-shimmer-window {
-  display: none;
-}
-
-html[data-oc-perf="constrained"] .oc-shimmer,
+/* ── Constrained / no-GPU fallbacks: keep transform-only shimmer, soften swaps ── */
 html[data-oc-perf="constrained"] .oc-status-pulse {
   animation: oc-status-pulse 1.6s ease-in-out infinite;
 }
@@ -1477,7 +1509,6 @@ html[data-oc-perf="constrained"] .oc-status-swap {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html[data-oc-perf="constrained"] .oc-shimmer,
   html[data-oc-perf="constrained"] .oc-status-pulse {
     animation: none;
   }

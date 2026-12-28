@@ -1,6 +1,7 @@
 import type { ProjectThreadAwarenessV2Input } from "@von/shared/agentAwareness";
 import { applyOrchestrationV2ThreadVisit, pendingGuestMessageCount } from "@von/contracts";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
+import type { RunTodoLists } from "./todoListSettlement.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@von/shared/nodeSqliteClient";
@@ -756,6 +757,10 @@ export interface ProjectionStoreV2Shape {
     threadId: ThreadId,
     planId: PlanId,
   ) => Effect.Effect<OrchestrationV2PlanArtifact | undefined, ProjectionStoreV2Error>;
+  readonly getRunTodoLists: (
+    threadId: ThreadId,
+    runId: RunId,
+  ) => Effect.Effect<RunTodoLists, ProjectionStoreV2Error>;
   readonly hasUnpairedRunInterruptRequest: (
     threadId: ThreadId,
     requestId: TurnItemId,
@@ -6144,6 +6149,37 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         )
         .pipe(Effect.mapError(controlReadError(threadId)));
 
+    const getRunTodoLists: ProjectionStoreV2Shape["getRunTodoLists"] = (threadId, runId) =>
+      sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const [planRows, nodeRows, itemRows] = yield* Effect.all([
+              sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_plans
+                WHERE thread_id = ${threadId} AND run_id = ${runId} AND kind = 'todo_list'`,
+              sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_nodes
+                WHERE thread_id = ${threadId} AND run_id = ${runId} AND kind = 'todo_list'`,
+              sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_turn_items
+                WHERE thread_id = ${threadId} AND run_id = ${runId} AND type = 'todo_list'`,
+            ]);
+            const [plans, nodes, turnItems] = yield* Effect.all([
+              decodeRows(decodePlanJson, threadId)(planRows),
+              decodeRows(decodeNodePayload, threadId)(nodeRows),
+              decodeRows(decodeTurnItemPayload, threadId)(itemRows),
+            ]);
+            return {
+              plans: plans.filter(
+                (
+                  plan,
+                ): plan is Extract<OrchestrationV2PlanArtifact, { readonly kind: "todo_list" }> =>
+                  plan.kind === "todo_list",
+              ),
+              nodes,
+              turnItems,
+            };
+          }),
+        )
+        .pipe(Effect.mapError(controlReadError(threadId)));
+
     const hasUnpairedRunInterruptRequest: ProjectionStoreV2Shape["hasUnpairedRunInterruptRequest"] =
       Effect.fn("ProjectionStore.hasUnpairedRunInterruptRequest")(
         function* (threadId, requestId, resultId) {
@@ -10064,6 +10100,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         getThreadRecords(threadId, fields, filter).pipe(NodeSqliteClient.readOnly),
       getRuntimeRequest: readOnReader(getRuntimeRequest),
       getPlan: readOnReader(getPlan),
+      getRunTodoLists: readOnReader(getRunTodoLists),
       getProviderControlContext: readOnReader(getProviderControlContext),
       getLimitRecoveryCandidates: readOnReader(getLimitRecoveryCandidates),
       getLimitRecoveryWakeAt: readOnReader(getLimitRecoveryWakeAt),

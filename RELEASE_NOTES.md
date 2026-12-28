@@ -1,21 +1,20 @@
-## What's New in v1.0.7
+## What's New in v1.0.8
 
-### Deep Research & Office Suite
+### Reliable Task List Completion
 
-- **Deep Research v2:** Added checkpointed deep research with audit loops, `/deep` research triggers, and SSRF-safe fetching using Tavily, Brave, Exa, or SearXNG (removed the 9Router search backend).
-- **Editable Office Canvas & Document Engine:** Added in-chat BetterOffice & Tiptap editing with MCP tools and RPC wiring, `@betteroffice/xlsx` WASM formula verification with cell diff highlights, lossless `.docx`/`.xlsx`/`.pptx` patching with Track Changes redlines and revision backups, brand template extraction and grounded research-to-document export, and an incremental SQLite FTS5 local folder document index.
+- **Automatic task settlement when runs end:** Closing a run now settles its `todo_list` plan, execution node, and turn item atomically across normal completion, runtime loss, manual interrupt, and restart/shutdown recovery—completing active `running` steps (with durations) on completed runs and superseding/demoting unfinished steps on failed, interrupted, or cancelled runs so task drawers never stay stuck spinning after the AI finishes.
+- **Provider & UI fixes:** Mapped Antigravity `skipped` steps to `cancelled`, fixed Codex and Cursor plan completion statuses, guarded `ChatView` against stale settled-run task lists (clearing already-persisted stuck lists on reload), switched task row keys to stable step IDs, and added breathing room above the composer seam.
 
-### Tiny `von.exe` Web Installer & Clean Release Names
+### Connected Apps, Skills & Customize Redesign
 
-- **35.5 KB Windows web bootstrapper (`von.exe`):** Ships a Spotify-style Windows installer that downloads and verifies the full Von desktop app (`von-full-<version>-x64.exe`, SHA-512), required **OpenCode CLI** (`SHA256SUMS`), and required **Parakeet Unified English 0.6B** (`parakeet-unified-en-0.6b-Q8_0.gguf`, 697.5 MiB, resumable with exact size + SHA-256 verification) before launching Von.
-- **Slimmer base installer & clean names:** Stopped bundling the dead 45.9 MB `whisper-tiny.en-Q8_0.gguf` model by default (now opt-in via `DECKCODE_BUNDLE_SPEECH_MODEL=1`), enabled `compression: "maximum"`, and simplified release artifact names to `von.exe`, `von.dmg`, `von.AppImage`, and `von.deb`.
+- **App & skill detail pages:** Added dedicated `ConnectorDetailPage`, `SkillDetailPage`, built-in skills catalog, and connector showcase views with URL-backed deep links (`/customize?app=...` and `/customize?skill=...`).
+- **Dynamic connected-app prompts:** Added `connectedAppsPrompt` with `Use <App>:` mention detection, bounded dynamic Composio action discovery, refreshed connector/skill MCP tools, and clearer work-log summaries for connector calls.
 
-### Voice Dictation Upgrade
+### Smarter Auto-Memory & Recall
 
-- **Parakeet Unified English 0.6B as default:** Switched the default speech model from `whisper-tiny.en-gguf` (10.72% WER, non-streaming) to `parakeet-unified-en-0.6b-gguf` (3.99% WER, native live streaming, fast on CPU-only machines) and replaced the hardcoded 46 MB setup toast with the selected model's actual size.
-- **Wispr Flow–style floating voice pill & smoother live preview:** Added a minimal animated circle-to-wave pill above the composer (below on the fresh new-chat screen), matched live preview typography to the composer editor to eliminate size jumping, switched new words to pure opacity fade-in keyed by token position, and raised non-streaming Whisper's preview minimum tail to cut hallucinations.
+- **Auto-memory extraction & ranking:** Added `AutoMemoryService` to capture durable user and project facts automatically while filtering secrets and Luhn-valid payment card numbers, paired with stemmed/concept-group relevance scoring and active-app context signals in `MemoryStore`.
 
-### Smoother Chat, Sidebar & Composer
+### Charts, Composer & Settings Polish
 
-- **4-square Working icon & smooth Terminal icon:** Replaced the dashed spinning circle and visible `"Working"` text in sidebar rows with a compact 2×2 grid of rounded squares smoothly cycling white ↔ grey (keeping an `sr-only` accessible label, plus `"Setting up"` and `"Goal"` labels intact). Replaced the choppy `steps(6)` `>_` terminal icon with a rounded mini terminal frame whose cursor gently breathes.
-- **Streamlined send & work-log polish:** Refined fresh user message arrival, smooth stream scrolling, composer top-tray layout, and removed the redundant in-chat secret-scan/redact warning banner (Settings → Secrets and credential vault storage remain unchanged).
+- **In-chat charts & stricter `deck-ui` parsing:** Added Recharts-backed `chart.tsx` UI components and broadened `deck-ui` spec parsing for numeric/boolean cells and `danger` tones.
+- **New project dialog & UI polish:** Added `CreateProjectDialog`, spring-animated `ComposerTopTray` height transitions, refined work-log rows/icons, queued-runs/directive chip polish, improved connected-apps display in account panels, moved Text generation settings to `/settings/chat`, and included the `fix(ci)` typecheck fixes across scripts, web, and server.

@@ -1,9 +1,11 @@
 import type { EnvironmentId } from "@von/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { CameraIcon, LogOutIcon, ShuffleIcon } from "lucide-react";
+import { CameraIcon, ChevronRightIcon, LogOutIcon, ShuffleIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { customizeAtoms } from "../../../state/customize";
 import { useEnvironmentQuery } from "../../../state/query";
 import { primaryServerConfigAtom } from "../../../state/server";
 import { supabaseAuthAtoms } from "../../../state/supabaseAuth";
@@ -14,6 +16,11 @@ import {
   saveUserAvatar,
   UserAvatar,
 } from "../../common/UserAvatar";
+import {
+  ConnectorLogo,
+  getPermissionLabel,
+  readableAccountLabel,
+} from "../../customize/connectorShared";
 import { readOnboardingSurveyProfile } from "../../onboarding/OnboardingSurvey";
 import { Button } from "../../ui/button";
 import { SharedTooltipTrigger } from "../../ui/shared-tooltip";
@@ -25,6 +32,7 @@ export function AccountSettingsPanel() {
     <SettingsPageContainer>
       <SupabaseAccountPanel />
       <AccountUsageSection />
+      <AccountConnectedAppsSection />
     </SettingsPageContainer>
   );
 }
@@ -169,6 +177,90 @@ function SupabaseAccountPanelInner({ environmentId }: { readonly environmentId: 
           </Button>
         </div>
       </div>
+    </SettingsSection>
+  );
+}
+
+function AccountConnectedAppsSection() {
+  const serverConfig = useAtomValue(primaryServerConfigAtom);
+  const environmentId = serverConfig?.environment.environmentId ?? null;
+  if (!environmentId) {
+    return null;
+  }
+  return <AccountConnectedAppsSectionInner environmentId={environmentId} />;
+}
+
+function AccountConnectedAppsSectionInner({
+  environmentId,
+}: {
+  readonly environmentId: EnvironmentId;
+}) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const connectorsQuery = useEnvironmentQuery(
+    customizeAtoms.connectorsList({ environmentId, input: {} }),
+  );
+  const connected = (connectorsQuery.data?.connectors ?? []).filter(
+    (connector) => connector.status === "connected",
+  );
+
+  return (
+    <SettingsSection
+      id="account-connected-apps"
+      title={gt("Connected apps")}
+      headerAction={
+        <Button size="xs" variant="ghost-muted" onClick={() => void navigate({ to: "/customize" })}>
+          {connected.length > 0
+            ? gt("Manage ({count})", { count: connected.length })
+            : gt("Browse plugins")}
+        </Button>
+      }
+    >
+      {connected.length === 0 ? (
+        <SettingsRow
+          title={gt("No connected apps yet")}
+          description={gt("Connect Gmail, Calendar, Slack, Notion, or other tools from Plugins.")}
+          control={
+            <Button size="xs" variant="outline" onClick={() => void navigate({ to: "/customize" })}>
+              <T>Open Plugins</T>
+            </Button>
+          }
+        />
+      ) : (
+        connected.map((connector) => {
+          const accountLabel = readableAccountLabel(connector.accountLabel);
+          return (
+            <button
+              key={connector.id}
+              type="button"
+              onClick={() => void navigate({ to: "/customize", search: { app: connector.id } })}
+              className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+            >
+              <span className="flex min-w-0 items-center gap-3">
+                <ConnectorLogo
+                  connector={connector}
+                  sizeClass="size-6"
+                  fallbackIconClass="size-3.5"
+                />
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-medium text-foreground">
+                    {connector.name}
+                  </span>
+                  {accountLabel ? (
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {accountLabel}
+                    </span>
+                  ) : null}
+                </span>
+              </span>
+              <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                <span>{getPermissionLabel(gt, connector.permissionMode)}</span>
+                <ChevronRightIcon className="size-3.5 opacity-60" aria-hidden="true" />
+              </span>
+            </button>
+          );
+        })
+      )}
     </SettingsSection>
   );
 }

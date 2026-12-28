@@ -72,6 +72,49 @@ export function resolveReleaseChangelogUrl(version: string): string {
 
 function getCuratedReleases(): Record<string, Omit<ReleaseNotesEntry, "changelogUrl">> {
   return {
+    "1.0.8": {
+      version: "1.0.8",
+      dateLabel: m(msg("December 2026")),
+      summary: m(
+        msg(
+          "Fixes stuck task lists by settling todo plans cleanly when runs finish, introduces redesigned Connected Apps & Skills detail pages with dynamic app mentions, adds auto-memory with improved recall and card/secret filtering, adds Recharts chart components and a Create Project dialog, and includes CI typecheck fixes.",
+        ),
+      ),
+      items: [
+        {
+          title: m(msg("Reliable task list completion")),
+          description: m(
+            msg(
+              "Settles todo_list plans, nodes, turn items, and running steps automatically across run completion, interrupts, failures, and recovery. Fixes Antigravity skipped-step mapping, Codex/Cursor completed plan statuses, stale drawer guards in ChatView, stable step row keys, and composer seam spacing.",
+            ),
+          ),
+        },
+        {
+          title: m(msg("Connected Apps, Skills & Customize pages")),
+          description: m(
+            msg(
+              "Adds dedicated Connector and Skill detail pages, built-in skills and showcase views, deep-linkable /customize search params, Use <App>: dynamic action discovery, and upgraded connector/skill MCP tools and work-log summaries.",
+            ),
+          ),
+        },
+        {
+          title: m(msg("Auto-memory & concept-aware recall")),
+          description: m(
+            msg(
+              "Adds AutoMemoryService for capturing durable preferences and project decisions while filtering secrets and Luhn-valid card numbers, plus stemmed/concept-group relevance ranking and active-app context signals.",
+            ),
+          ),
+        },
+        {
+          title: m(msg("Charts, composer polish & CI fixes")),
+          description: m(
+            msg(
+              "Adds Recharts chart components, broadened deck-ui spec parsing, CreateProjectDialog, spring-animated ComposerTopTray transitions, timeline work-log refinements, Text generation settings moved to /settings/chat, and typecheck fixes across scripts, web, and server.",
+            ),
+          ),
+        },
+      ],
+    },
     "1.0.7": {
       version: "1.0.7",
       dateLabel: m(msg("December 2026")),

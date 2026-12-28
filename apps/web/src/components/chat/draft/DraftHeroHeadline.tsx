@@ -4,7 +4,7 @@ import { resolveEnvironmentMachineKind, type ScopedProjectRef } from "@von/contr
 import { scopedProjectKey, scopeProjectRef } from "@von/client-runtime/environment";
 import { isScratchProject } from "@von/client-runtime/state/projects";
 import { T, useGT } from "gt-react";
-import { FolderIcon, FolderPlusIcon, MessageSquareIcon } from "lucide-react";
+import { ChevronDownIcon, FolderIcon, FolderPlusIcon, MessageSquareIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { useRef, useState } from "react";
 
@@ -14,7 +14,7 @@ import { useCreateNotebook } from "~/chat-side/notebooks/useCreateNotebook";
 import { contextMenuSourceOf } from "~/utils/contextMenuSource";
 import { shortcutLabelForCommand } from "~/utils/keybindings";
 import { primaryServerKeybindingsAtom } from "~/state/server";
-import { useAddProjectFolder } from "~/hooks/useAddProjectFolder";
+import { openCreateProjectDialog } from "~/components/dialogs/CreateProjectDialog";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useOrderWhileOpen } from "~/hooks/useOrderWhileOpen";
 import { useProjectContextMenu } from "~/hooks/useProjectContextMenu";
@@ -48,7 +48,6 @@ import { SharedTooltipTrigger } from "../../ui/shared-tooltip";
 import { InlineButton } from "../../ui/button";
 import { DraftProjectName } from "./DraftProjectName";
 import { DeckLogoMark } from "../../common/DeckAppIcon";
-import { pickRandomDraftHeroPhrase } from "./draftHeroPhrases";
 import { TriageDraftHero } from "./TriageDraftHero";
 
 const ADD_PROJECT_VALUE = "add-project";
@@ -83,10 +82,9 @@ export function DraftHeroHeadline({
   const isTriageDraftPrompt = useComposerDraftStore((store) =>
     draftId ? isTriagePrompt(store.getComposerDraft(draftId)?.prompt ?? "") : false,
   );
-  const { pickAndAddProjectFolder } = useAddProjectFolder();
   const openProjectContextMenu = useProjectContextMenu();
   const openAddProject = () => {
-    void pickAndAddProjectFolder({ draftId });
+    openCreateProjectDialog({ draftId });
   };
   const { scratchEnvironmentId, scratchWorkspaceRootFor, openScratchProject } = useScratchProject();
   const openProjectDraft = useNewThreadHandler();
@@ -210,6 +208,8 @@ export function DraftHeroHeadline({
     return true;
   };
 
+  const inlineHeroPicker = hasResolvedProject && !isScratchDraft;
+
   const projectSelector = shouldShowProjectMenu ? (
     <Combobox
       items={pickerItems}
@@ -252,9 +252,17 @@ export function DraftHeroHeadline({
         <TooltipTrigger
           render={
             <ComboboxTrigger
-              render={<InlineButton tone="picker" />}
               data-draft-project-trigger=""
-              className="pointer-events-auto min-w-0 max-w-full align-baseline"
+              render={
+                <button
+                  type="button"
+                  className={
+                    inlineHeroPicker
+                      ? "pointer-events-auto inline-flex min-w-0 max-w-full cursor-pointer items-baseline border-foreground/40 border-b border-dotted pb-px align-baseline font-display font-normal text-2xl text-foreground tracking-display-sm outline-none transition-colors duration-150 ease-out hover:border-foreground/85 focus-visible:border-foreground/85 data-popup-open:border-foreground/85 motion-reduce:transition-none"
+                      : "group/project-trigger pointer-events-auto inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 font-medium text-muted-foreground text-sm outline-none transition-colors duration-150 ease-out hover:bg-foreground/[0.06] hover:text-foreground focus-visible:bg-foreground/[0.06] focus-visible:text-foreground data-popup-open:bg-foreground/[0.06] data-popup-open:text-foreground motion-reduce:transition-none"
+                  }
+                />
+              }
             />
           }
         >
@@ -269,6 +277,12 @@ export function DraftHeroHeadline({
             }
             singleLine
           />
+          {inlineHeroPicker ? null : (
+            <ChevronDownIcon
+              aria-hidden
+              className="size-3.5 shrink-0 text-muted-foreground/70 transition-[transform,color] duration-150 ease-out group-hover/project-trigger:text-foreground/80 group-data-popup-open/project-trigger:rotate-180 group-data-popup-open/project-trigger:text-foreground/80 motion-reduce:transition-none"
+            />
+          )}
         </TooltipTrigger>
         {activeProjectTitle && !isScratchDraft ? (
           <TooltipPopup side="top">{activeProjectTitle}</TooltipPopup>
@@ -405,8 +419,6 @@ export function DraftHeroHeadline({
       </Tooltip>
     ) : null;
 
-  const [heroPhrase] = useState(() => pickRandomDraftHeroPhrase());
-
   if (isScratchDraft && isTriageDraftPrompt) {
     const environment = environments.find(
       (entry) => entry.environmentId === activeProject.environmentId,
@@ -433,14 +445,27 @@ export function DraftHeroHeadline({
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col items-center">
-      <h1 className="flex w-full items-center justify-center gap-3 text-center font-display font-normal text-2xl text-foreground tracking-display-sm sm:text-3xl sm:tracking-display-lg">
-        <DeckLogoMark className="size-8 shrink-0 sm:size-9" />
-        <span>{heroPhrase}</span>
+      <h1 className="flex w-full items-center justify-center gap-3 text-center font-display font-normal text-2xl text-foreground tracking-display-sm">
+        <DeckLogoMark className="size-7 shrink-0 sm:size-8" />
+        <span className="flex min-w-0 flex-wrap items-baseline justify-center gap-x-1.5 gap-y-1">
+          {inlineHeroPicker ? (
+            <>
+              <span>
+                <T>What should we do today in</T>
+              </span>
+              {projectSelector}
+            </>
+          ) : (
+            <T>What should we do today?</T>
+          )}
+        </span>
       </h1>
-      {hasResolvedProject && !isScratchDraft ? (
-        <p className="mt-2 flex h-6 w-full items-center justify-center text-sm text-muted-foreground">
-          {projectSelector}
-        </p>
+      {inlineHeroPicker ? (
+        orStartWithoutProject ? (
+          <p className="mt-2 flex h-5 w-full items-center justify-center text-xs text-muted-foreground">
+            {orStartWithoutProject}
+          </p>
+        ) : null
       ) : chatMode && scratchWorkspaceRoot !== null ? (
         <p className="mt-2 flex h-6 w-full items-center justify-center text-sm">
           {isScratchDraft ? projectSelector : orStartWithoutProject}

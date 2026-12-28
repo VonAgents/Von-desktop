@@ -88,7 +88,10 @@ export type DeckMcpToolSummaryAction =
   | "device"
   | "html-preview"
   | "html-render"
-  | "send-to-user";
+  | "send-to-user"
+  | "connectors-list"
+  | "connectors-search"
+  | "connectors-execute";
 
 export interface DeckMcpToolDefinition {
   readonly displayName: string;
@@ -462,9 +465,339 @@ const DECK_MCP_TOOLS: Readonly<Record<string, DeckMcpToolDefinition>> = {
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
+  connectors_list: tool(["Check", "Checking", "Checked", "connected apps"], "connectors-list"),
+  connectors_search_actions: tool(
+    ["Search", "Searching", "Searched", "app actions"],
+    "connectors-search",
+  ),
+  connectors_execute: tool(["Use", "Using", "Used", "a connected app"], "connectors-execute"),
 };
 
 export const DECK_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(DECK_MCP_TOOLS));
+
+const CONNECTOR_TOOL_NAMES: ReadonlySet<string> = new Set([
+  "connectors_list",
+  "connectors_search_actions",
+  "connectors_execute",
+]);
+
+const CONNECTOR_DISPLAY_NAMES: Readonly<Record<string, string>> = {
+  gmail: "Gmail",
+  outlook: "Microsoft Outlook",
+  googlecalendar: "Google Calendar",
+  googlemeet: "Google Meet",
+  zoom: "Zoom",
+  fathom: "Fathom",
+  calendly: "Calendly",
+  cal: "Cal.com",
+  slack: "Slack",
+  discord: "Discord",
+  microsoft_teams: "Microsoft Teams",
+  whatsapp: "WhatsApp",
+  github: "GitHub",
+  gitlab: "GitLab",
+  bitbucket: "Bitbucket",
+  linear: "Linear",
+  jira: "Jira",
+  sentry: "Sentry",
+  pagerduty: "PagerDuty",
+  supabase: "Supabase",
+  prisma: "Prisma",
+  googlebigquery: "Google BigQuery",
+  hugging_face: "Hugging Face",
+  notion: "Notion",
+  googledrive: "Google Drive",
+  googledocs: "Google Docs",
+  googlesheets: "Google Sheets",
+  googleslides: "Google Slides",
+  googletasks: "Google Tasks",
+  dropbox: "Dropbox",
+  one_drive: "OneDrive",
+  onedrive: "OneDrive",
+  box: "Box",
+  microsoft_word: "Microsoft Word",
+  excel: "Microsoft Excel",
+  microsoft_powerpoint: "Microsoft PowerPoint",
+  confluence: "Confluence",
+  airtable: "Airtable",
+  clickup: "ClickUp",
+  asana: "Asana",
+  monday: "Monday.com",
+  trello: "Trello",
+  todoist: "Todoist",
+  basecamp: "Basecamp",
+  productboard: "Productboard",
+  figma: "Figma",
+  canva: "Canva",
+  miro: "Miro",
+  contentful: "Contentful",
+  youtube: "YouTube",
+  google_analytics: "Google Analytics",
+  google_search_console: "Search Console",
+  hubspot: "HubSpot",
+  salesforce: "Salesforce",
+  pipedrive: "Pipedrive",
+  attio: "Attio",
+  linkedin: "LinkedIn",
+  mailchimp: "Mailchimp",
+  resend: "Resend",
+  typeform: "Typeform",
+  intercom: "Intercom",
+  zendesk: "Zendesk",
+  stripe: "Stripe",
+  quickbooks: "QuickBooks",
+  freshbooks: "FreshBooks",
+  harvest: "Harvest",
+  square: "Square",
+  gumroad: "Gumroad",
+  boldsign: "BoldSign",
+  greenhouse: "Greenhouse",
+  google_classroom: "Google Classroom",
+  stack_exchange: "Stack Exchange",
+  reddit: "Reddit",
+};
+
+const CONNECTOR_PREFIX_TO_SLUG: ReadonlyArray<readonly [prefix: string, slug: string]> =
+  Object.keys(CONNECTOR_DISPLAY_NAMES)
+    .sort((a, b) => b.length - a.length)
+    .map((id) => [`${id.toLowerCase()}_`, id === "onedrive" ? "one_drive" : id.toLowerCase()]);
+
+const DARK_MONOCHROME_CONNECTOR_SLUGS: ReadonlySet<string> = new Set([
+  "tavily",
+  "attio",
+  "zendesk",
+  "github",
+  "vercel",
+  "twitter",
+  "x",
+  "notion",
+  "openai",
+  "anthropic",
+  "resend",
+  "cal",
+  "clerk",
+  "cursor",
+  "apple",
+  "nextjs",
+  "prisma",
+  "render",
+  "deno",
+  "bun",
+  "upstash",
+  "planetscale",
+  "framer",
+]);
+
+const COMPOSIO_LOGO_URL_PREFIX = "https://logos.composio.dev/api/";
+const SAFE_TOOLKIT_SLUG_RE = /^[a-z0-9_-]+$/i;
+
+const CONNECTOR_COMPACT_TO_SLUG: ReadonlyMap<string, string> = new Map(
+  Object.entries(CONNECTOR_DISPLAY_NAMES).flatMap(([id, name]) => {
+    const slug = id === "onedrive" ? "one_drive" : id.toLowerCase();
+    return [
+      [id.toLowerCase().replace(/[\s_.-]+/g, ""), slug],
+      [name.toLowerCase().replace(/[\s_.-]+/g, ""), slug],
+    ];
+  }),
+);
+
+function parseObjectInput(value: unknown, depth = 0): SummaryInput | undefined {
+  if (depth > 3 || value === null || value === undefined) return undefined;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed.startsWith("{")) return undefined;
+    try {
+      return parseObjectInput(JSON.parse(trimmed), depth + 1);
+    } catch {
+      return undefined;
+    }
+  }
+  if (typeof value !== "object" || Array.isArray(value)) return undefined;
+  const record = value as SummaryInput;
+  // Unwrap Cursor MCP args envelopes.
+  if (typeof record.toolName === "string" && record.args !== undefined) {
+    return parseObjectInput(record.args, depth + 1) ?? record;
+  }
+  return record;
+}
+
+function isProxyToolCallLabel(toolName: string | null | undefined): boolean {
+  if (!toolName) return false;
+  const label = normalizeT3McpToolLabel(toolName);
+  return /(?:^|__|[-_.:/ ])tool_call$/i.test(label);
+}
+
+function unwrapConnectorProxyCall(
+  toolName: string | null | undefined,
+  input: unknown,
+): {
+  readonly toolName: "connectors_list" | "connectors_search_actions" | "connectors_execute";
+  readonly input: SummaryInput | undefined;
+} | null {
+  if (!isProxyToolCallLabel(toolName)) return null;
+  const record = parseObjectInput(input);
+  const target = typeof record?.name === "string" ? record.name.trim() : "";
+  if (!CONNECTOR_TOOL_NAMES.has(target)) return null;
+  return {
+    toolName: target as "connectors_list" | "connectors_search_actions" | "connectors_execute",
+    input: parseObjectInput(record?.arguments ?? record?.args ?? record?.input),
+  };
+}
+
+function resolveKnownConnectorSlug(identifier: string | null | undefined): string | null {
+  const raw = identifier?.trim() ?? "";
+  if (!raw) return null;
+  const lower = raw.toLowerCase();
+  if (Object.hasOwn(CONNECTOR_DISPLAY_NAMES, lower)) {
+    return lower === "onedrive" ? "one_drive" : lower;
+  }
+  const compact = lower.replace(/[\s_.-]+/g, "");
+  return CONNECTOR_COMPACT_TO_SLUG.get(compact) ?? null;
+}
+
+/** Resolve a connector ID, toolkit slug, or display name into a clean UI app name. */
+export function resolveConnectorDisplayName(
+  identifier: string | null | undefined,
+  options?: { readonly knownOnly?: boolean },
+): string | null {
+  const raw = identifier?.trim() ?? "";
+  if (!raw) return null;
+  const knownSlug = resolveKnownConnectorSlug(raw);
+  if (knownSlug !== null) {
+    return CONNECTOR_DISPLAY_NAMES[knownSlug] ?? null;
+  }
+  if (options?.knownOnly === true) return null;
+  const words = raw.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  if (words.length === 0) return null;
+  return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+}
+
+function inferConnectorSlugFromActionSlug(actionSlug: string): string | null {
+  const lower = actionSlug.trim().toLowerCase();
+  if (!lower) return null;
+  for (const [prefix, slug] of CONNECTOR_PREFIX_TO_SLUG) {
+    if (lower.startsWith(prefix)) return slug;
+  }
+  const underscore = lower.indexOf("_");
+  if (underscore > 0) {
+    return resolveKnownConnectorSlug(lower.slice(0, underscore));
+  }
+  return null;
+}
+
+function resolveConnectorSlugForAction(
+  action: "connectors-list" | "connectors-search" | "connectors-execute",
+  input: unknown,
+): string | null {
+  const raw = parseObjectInput(input);
+  if (!raw) return null;
+  const record =
+    typeof raw.name === "string" && CONNECTOR_TOOL_NAMES.has(raw.name.trim())
+      ? (parseObjectInput(raw.arguments ?? raw.args ?? raw.input) ?? raw)
+      : raw;
+  if (action === "connectors-execute") {
+    const connectorId =
+      typeof record.connectorId === "string"
+        ? record.connectorId
+        : typeof record.toolkitSlug === "string"
+          ? record.toolkitSlug
+          : undefined;
+    const rawSlug = connectorId?.trim().toLowerCase() ?? "";
+    const known = resolveKnownConnectorSlug(rawSlug);
+    if (known !== null) return known;
+    if (rawSlug && SAFE_TOOLKIT_SLUG_RE.test(rawSlug)) return rawSlug;
+    return typeof record.actionSlug === "string"
+      ? inferConnectorSlugFromActionSlug(record.actionSlug)
+      : null;
+  }
+  if (action === "connectors-search") {
+    const toolkitSlug =
+      typeof record.toolkitSlug === "string"
+        ? record.toolkitSlug
+        : typeof record.connectorId === "string"
+          ? record.connectorId
+          : undefined;
+    const rawSlug = toolkitSlug?.trim().toLowerCase() ?? "";
+    const known = resolveKnownConnectorSlug(rawSlug);
+    if (known !== null) return known;
+    return rawSlug && SAFE_TOOLKIT_SLUG_RE.test(rawSlug) ? rawSlug : null;
+  }
+  return typeof record.query === "string" ? resolveKnownConnectorSlug(record.query) : null;
+}
+
+/** Resolve the friendly app name (e.g. "Gmail") for a connector MCP tool call from its input. */
+export function resolveConnectorToolAppNameForAction(
+  action: "connectors-list" | "connectors-search" | "connectors-execute",
+  input: unknown,
+): string | null {
+  const slug = resolveConnectorSlugForAction(action, input);
+  return slug === null ? null : resolveConnectorDisplayName(slug);
+}
+
+/** Resolve the Composio toolkit slug for a connector MCP tool call (direct or proxied). */
+export function resolveConnectorToolToolkitSlug(
+  toolName: string | null | undefined,
+  input: unknown,
+): string | null {
+  const directId = toolName == null ? null : resolveT3McpToolName(toolName);
+  const proxied = directId === null ? unwrapConnectorProxyCall(toolName, input) : null;
+  const resolvedId = directId ?? proxied?.toolName ?? null;
+  const resolvedInput = proxied ? proxied.input : input;
+  if (resolvedId === "connectors_execute") {
+    return resolveConnectorSlugForAction("connectors-execute", resolvedInput);
+  }
+  if (resolvedId === "connectors_search_actions") {
+    return resolveConnectorSlugForAction("connectors-search", resolvedInput);
+  }
+  if (resolvedId === "connectors_list") {
+    return resolveConnectorSlugForAction("connectors-list", resolvedInput);
+  }
+  return null;
+}
+
+/** Resolve the Composio app logo URL for a connector MCP tool call. */
+export function resolveConnectorToolLogoUrl(
+  toolName: string | null | undefined,
+  input: unknown,
+): string | null {
+  const slug = resolveConnectorToolToolkitSlug(toolName, input);
+  return slug !== null && SAFE_TOOLKIT_SLUG_RE.test(slug)
+    ? `${COMPOSIO_LOGO_URL_PREFIX}${encodeURIComponent(slug)}`
+    : null;
+}
+
+export function isComposioConnectorLogoUrl(url: string): boolean {
+  return url.startsWith(COMPOSIO_LOGO_URL_PREFIX);
+}
+
+export function isDarkMonochromeConnectorLogoUrl(url: string): boolean {
+  if (!url.startsWith(COMPOSIO_LOGO_URL_PREFIX)) return false;
+  const slug = decodeURIComponent(url.slice(COMPOSIO_LOGO_URL_PREFIX.length)).toLowerCase();
+  return DARK_MONOCHROME_CONNECTOR_SLUGS.has(slug);
+}
+
+/** Resolve a curated connector display name, slug, and logo URL from an app name or slug. */
+export function resolveConnectorMention(identifier: string | null | undefined): {
+  readonly appName: string;
+  readonly slug: string;
+  readonly logoUrl: string;
+} | null {
+  const slug = resolveKnownConnectorSlug(identifier);
+  if (slug === null) return null;
+  return {
+    appName: CONNECTOR_DISPLAY_NAMES[slug] ?? identifier!.trim(),
+    slug,
+    logoUrl: `${COMPOSIO_LOGO_URL_PREFIX}${encodeURIComponent(slug)}`,
+  };
+}
+
+export function resolveConnectorToolAppName(
+  toolName: string | null | undefined,
+  input: unknown,
+): string | null {
+  const slug = resolveConnectorToolToolkitSlug(toolName, input);
+  return slug === null ? null : resolveConnectorDisplayName(slug);
+}
 
 function normalizeT3McpToolLabel(value: string): string {
   return value.replace(/\s+(?:complete|completed)\s*$/i, "").trim();
@@ -548,7 +881,11 @@ export function resolveT3McpToolDefinition(
   input?: unknown,
 ): DeckMcpToolDefinition | null {
   const name = toolName == null ? null : resolveT3McpToolName(toolName);
-  if (name === null || !Object.hasOwn(DECK_MCP_TOOLS, name)) return null;
+  if (name === null) {
+    const proxied = unwrapConnectorProxyCall(toolName, input);
+    return proxied === null ? null : DECK_MCP_TOOLS[proxied.toolName]!;
+  }
+  if (!Object.hasOwn(DECK_MCP_TOOLS, name)) return null;
   const action = asSummaryInput(input)?.action;
   const actionTool = typeof action === "string" ? ACTION_TOOLS[name]?.(action) : undefined;
   return actionTool !== undefined && Object.hasOwn(DECK_MCP_TOOLS, actionTool)

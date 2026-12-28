@@ -1928,11 +1928,19 @@ const CHAT_MARKDOWN_COMPONENTS = {
         </Suspense>
       </RenderErrorBoundary>
     );
-    if (language === "deck-ui") {
+    const normalizedLanguage = language.toLowerCase();
+    if (normalizedLanguage === "deck-ui" || normalizedLanguage === "deck_ui") {
       // A half-written fence is not a spec yet; an unreadable one stays ordinary code.
       const spec = readDeckUiSpec(codeBlock.code);
       if (spec && !(isStreaming && !isClosedCodeFence(node, text, codeBlock.code))) {
-        return <DeckUiBlock spec={spec} />;
+        return (
+          <RenderErrorBoundary
+            resetKeys={[codeBlock.code]}
+            fallback={<pre {...props}>{children}</pre>}
+          >
+            <DeckUiBlock spec={spec} />
+          </RenderErrorBoundary>
+        );
       }
     }
     if (language === "mermaid") {

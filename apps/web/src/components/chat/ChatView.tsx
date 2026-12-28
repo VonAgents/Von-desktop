@@ -1732,8 +1732,27 @@ export default function ChatView(props: ChatViewProps) {
       (plan): plan is Extract<OrchestrationV2PlanArtifact, { kind: "todo_list" }> =>
         plan.kind === "todo_list" && plan.steps.length > 0,
     ) ?? null;
+  const latestTodoRun =
+    latestTodoPlan?.runId == null
+      ? undefined
+      : serverProjection?.runs.find((run) => run.id === latestTodoPlan.runId);
+  const isLatestTodoRunActive =
+    latestTodoPlan === null
+      ? false
+      : latestTodoPlan.runId === null
+        ? isWorking
+        : latestTodoRun !== undefined
+          ? latestTodoRun.status === "queued" ||
+            latestTodoRun.status === "preparing" ||
+            latestTodoRun.status === "starting" ||
+            latestTodoRun.status === "running" ||
+            latestTodoRun.status === "waiting"
+          : isWorking;
   const activeTodoPlan =
-    latestTodoPlan && latestTodoPlan.steps.some((step) => step.status !== "completed")
+    latestTodoPlan &&
+    (latestTodoPlan.status === "active" || latestTodoPlan.status === "draft") &&
+    latestTodoPlan.steps.some((step) => step.status !== "completed") &&
+    isLatestTodoRunActive
       ? latestTodoPlan
       : null;
 

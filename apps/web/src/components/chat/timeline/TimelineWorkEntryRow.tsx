@@ -16,6 +16,7 @@ import { Link } from "@tanstack/react-router";
 import { notificationChildThreadId } from "@von/client-runtime/state/thread-execution";
 import {
   resolveViewedImageAsset,
+  resolveWorkEntryToolIcon,
   resolveWorkEntryToolPresentation,
   toolGroupAction,
   workEntryViewedImagePath,
@@ -24,6 +25,7 @@ import { deckToolResultIndicatesFailure } from "@von/client-runtime/deckToolSumm
 import {
   turnItemHasDetail,
   turnItemNeedsDetailFetch,
+  turnItemOutputText,
 } from "@von/client-runtime/work-log/item-detail";
 import { claudeSkillInvocation } from "@von/shared/toolActivity";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -510,7 +512,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   const entryToolIcon =
     showWarningIndicator || showDestructiveRowStyle
       ? undefined
-      : (workEntry.toolIcon ?? workEntry.toolSource?.icon);
+      : resolveWorkEntryToolIcon(workEntry);
   const isReasoning = workEntry.itemType === "reasoning";
   const questionHeading = workEntry.questionAnswer
     ? getQuestionTextPreview(workEntry.questionAnswer)
@@ -651,7 +653,13 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       }
     : undefined;
 
-  const connectorAuthPayload = parseConnectorAuthPayload(plainOutput ?? workEntry.detail);
+  const dynamicToolOutput =
+    workEntry.projectedItem?.item.type === "dynamic_tool"
+      ? turnItemOutputText(workEntry.projectedItem.item)
+      : null;
+  const connectorAuthPayload = parseConnectorAuthPayload(
+    plainOutput ?? dynamicToolOutput ?? workEntry.detail,
+  );
 
   return (
     <WorkLogRow
@@ -704,17 +712,21 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               )}
             >
               {isReasoning && !expanded ? (
-                <ChatMarkdown
-                  inline
-                  text={sliceThoughtPreviewSource(workEntry.detail ?? previewText)}
-                  cwd={ctx.markdownCwd}
-                  parseRawHtml={false}
-                  extensions={
-                    workEntry.toolLifecycleStatus === "inProgress"
-                      ? thoughtPreviewMarkdown(gt("Thinking"))
-                      : thoughtPreviewMarkdown(gt("Thought"))
-                  }
-                />
+                workEntry.toolLifecycleStatus === "inProgress" && !workEntry.detail?.trim() ? (
+                  <OcShimmer text={gt("Thinking")} speedPxS={OC_TIMING.SHIMMER_SPEED_PX_S} />
+                ) : (
+                  <ChatMarkdown
+                    inline
+                    text={sliceThoughtPreviewSource(workEntry.detail ?? previewText)}
+                    cwd={ctx.markdownCwd}
+                    parseRawHtml={false}
+                    extensions={
+                      workEntry.toolLifecycleStatus === "inProgress"
+                        ? thoughtPreviewMarkdown(gt("Thinking"))
+                        : thoughtPreviewMarkdown(gt("Thought"))
+                    }
+                  />
+                )
               ) : threadLabel ? (
                 <ThreadReadLabel
                   label={threadLabel}

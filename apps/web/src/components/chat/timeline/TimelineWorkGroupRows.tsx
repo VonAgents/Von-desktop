@@ -4,6 +4,7 @@ import type { WorktreeSetupSnapshot } from "@von/contracts";
 import { type ToolActivityIcon } from "@von/contracts";
 import {
   resolveViewedImageAsset,
+  resolveWorkEntryToolIcon,
   workEntriesViewedImagePaths,
 } from "@von/client-runtime/work-log/presentation";
 import { resolveWorkGroupScrollAnchor } from "@von/client-runtime/work-log/scroll-anchor";
@@ -42,7 +43,17 @@ import {
 } from "./timelineRowContext";
 import { ProviderStartingIcon } from "../model-picker/ProviderStartingIcon";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
-import { OcFold, OcIconTile, OcNestedRail, OcShimmer, OcTriangle, OC_TIMING } from "../opencode";
+import {
+  OcFold,
+  OcIconTile,
+  OcNestedRail,
+  OcOdometer,
+  OcShimmer,
+  OcTriangle,
+  OC_TIMING,
+  prefersReducedMotion,
+} from "../opencode";
+import { attachSmoothStreamScroll, type SmoothStreamScrollController } from "./smoothStreamScroll";
 import {
   failedToolIconClassName,
   toolIconAcceptsTint,
@@ -159,7 +170,9 @@ function WorkingTimer({ createdAt }: { createdAt: string }) {
     };
   }, [createdAt, activeThreadEnvironmentId]);
 
-  return <span className="oc-time-text oc-text-faint tabular-nums">{label}</span>;
+  return (
+    <OcOdometer slotKey={`working-timer:${createdAt}`} value={label} className="oc-working-timer" />
+  );
 }
 
 const compactWorkEntryHeight = 24;
@@ -290,9 +303,51 @@ function PlainWorkGroupEntries({
   const { workGroupViewState: viewState } = use(TimelineRowCtx);
   const gt = useGT();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const smoothScrollRef = useRef<SmoothStreamScrollController | null>(null);
   const atLiveEdgeRef = useRef(true);
+  const liveRef = useRef(live);
   const prevLiveLenRef = useRef(entries.length);
   const saveTimerRef = useRef<number | null>(null);
+
+  // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- keeps latest live flag synced for the imperative spring scroll controller
+  useLayoutEffect(() => {
+    liveRef.current = live;
+    if (!live) smoothScrollRef.current?.cancel();
+  }, [live]);
+
+  // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- attaches smooth spring scroll gliding and ResizeObserver pinning to the live tool-call list
+  useLayoutEffect(() => {
+    const element = scrollRef.current;
+    if (!element) return;
+    const controller = attachSmoothStreamScroll(
+      element,
+      () => liveRef.current && atLiveEdgeRef.current && !prefersReducedMotion(),
+    );
+    smoothScrollRef.current = controller;
+    const sync = () => {
+      if (!liveRef.current || !atLiveEdgeRef.current) return;
+      const target = Math.max(0, element.scrollHeight - element.clientHeight);
+      if (Math.abs(target - element.scrollTop) <= 0.5) return;
+      if (prefersReducedMotion()) {
+        element.scrollTop = target;
+      } else {
+        controller.wake();
+      }
+    };
+    if (liveRef.current) {
+      element.scrollTop = element.scrollHeight;
+      atLiveEdgeRef.current = true;
+    }
+    const content = element.firstElementChild;
+    const stopResize = observeResize(content ? [element, content] : element, sync, {
+      flush: false,
+    });
+    return () => {
+      stopResize();
+      controller.dispose();
+      if (smoothScrollRef.current === controller) smoothScrollRef.current = null;
+    };
+  }, []);
 
   const savePosition = () => {
     const element = scrollRef.current;
@@ -338,7 +393,7 @@ function PlainWorkGroupEntries({
     element.scrollTop = Math.max(0, rowTop - anchor.offset);
   }, [anchorKey, live, viewState.scrollPositions]);
 
-  // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- pins a live group to the bottom as new entries append
+  // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- smoothly glides a live group to the bottom as new entries append
   useLayoutEffect(() => {
     const element = scrollRef.current;
     if (!element) return;
@@ -348,7 +403,15 @@ function PlainWorkGroupEntries({
     }
     const grew = entries.length > prevLiveLenRef.current;
     prevLiveLenRef.current = entries.length;
-    if (grew) atLiveEdgeRef.current = true;
+    if (grew) {
+      atLiveEdgeRef.current = true;
+      if (prefersReducedMotion()) {
+        element.scrollTop = element.scrollHeight;
+      } else {
+        smoothScrollRef.current?.wake();
+      }
+      return;
+    }
     if (atLiveEdgeRef.current) element.scrollTop = element.scrollHeight;
   }, [live, entries.length]);
 
@@ -383,7 +446,11 @@ function PlainWorkGroupEntries({
       tabIndex={0}
       data-tool-group-scroll=""
       onScroll={handleScroll}
-      className="oc-work-scroll max-h-[min(18rem,50dvh)] scroll-py-6 overflow-x-hidden overflow-y-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+      onWheel={(event) => {
+        if (event.deltaY < 0) smoothScrollRef.current?.cancel();
+      }}
+      onTouchMove={() => smoothScrollRef.current?.cancel()}
+      className="oc-work-scroll max-h-[min(18rem,50dvh)] scroll-py-6 overflow-x-hidden overflow-y-auto overscroll-y-none rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
     >
       {entries.map((entry) => (
         <SimpleWorkEntryRow key={entry.id} workEntry={entry} workspaceRoot={workspaceRoot} />
@@ -414,7 +481,9 @@ function VirtualizedWorkGroupEntries({
     !live && initialScrollIndex !== undefined,
   );
   const listRef = useRef<LegendListRef>(null);
+  const smoothScrollRef = useRef<SmoothStreamScrollController | null>(null);
   const atLiveEdgeRef = useRef(true);
+  const liveRef = useRef(live);
   const prevLiveLenRef = useRef(entries.length);
   const [expandedContentHeight, setExpandedContentHeight] = useState(0);
   const [fades, setFades] = useState({ top: false, bottom: false, viewportHeight: 0 });
@@ -484,28 +553,62 @@ function VirtualizedWorkGroupEntries({
     setRestoringPosition(false);
   };
 
-  // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- re-arms live bottom pinning when new tool calls append to an active group
+  // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- re-arms live bottom gliding when new tool calls append to an active group
   useLayoutEffect(() => {
+    liveRef.current = live;
     const grew = entries.length > prevLiveLenRef.current;
     prevLiveLenRef.current = entries.length;
-    if (live && grew) atLiveEdgeRef.current = true;
+    if (!live) {
+      smoothScrollRef.current?.cancel();
+      return;
+    }
+    if (grew) {
+      atLiveEdgeRef.current = true;
+      smoothScrollRef.current?.wake();
+    }
   }, [live, entries.length]);
 
-  // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- observes the list scroller and its content with ResizeObserver to update scroll fades and pin live output to the bottom
+  // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- observes the list scroller and its content with ResizeObserver to update scroll fades and smoothly glide live output to the bottom
   useLayoutEffect(() => {
     const element = listRef.current?.getScrollableNode();
     if (!element) return;
+    const controller = attachSmoothStreamScroll(
+      element,
+      () => liveRef.current && atLiveEdgeRef.current && !prefersReducedMotion(),
+    );
+    smoothScrollRef.current = controller;
+    const cancelOnWheel = (event: WheelEvent) => {
+      if (event.deltaY < 0) controller.cancel();
+    };
+    const cancelOnTouch = () => controller.cancel();
+    element.addEventListener("wheel", cancelOnWheel, { passive: true });
+    element.addEventListener("touchmove", cancelOnTouch, { passive: true });
     const sync = () => {
-      if (live && atLiveEdgeRef.current) {
+      if (liveRef.current && atLiveEdgeRef.current) {
         const target = Math.max(0, element.scrollHeight - element.clientHeight);
-        if (Math.abs(target - element.scrollTop) > 0.5) element.scrollTop = target;
+        if (Math.abs(target - element.scrollTop) > 0.5) {
+          if (prefersReducedMotion()) {
+            element.scrollTop = target;
+          } else {
+            controller.wake();
+          }
+        }
       }
       updateScrollFades();
     };
     sync();
     const content = element.firstElementChild;
-    return observeResize(content ? [element, content] : element, sync, { flush: false });
-  }, [live, updateScrollFades]);
+    const stopResize = observeResize(content ? [element, content] : element, sync, {
+      flush: false,
+    });
+    return () => {
+      stopResize();
+      element.removeEventListener("wheel", cancelOnWheel);
+      element.removeEventListener("touchmove", cancelOnTouch);
+      controller.dispose();
+      if (smoothScrollRef.current === controller) smoothScrollRef.current = null;
+    };
+  }, [updateScrollFades]);
 
   const renderEntry = ({ item }: { item: TimelineWorkEntry }) => (
     <SimpleWorkEntryRow key={item.id} workEntry={item} workspaceRoot={workspaceRoot} />
@@ -561,7 +664,7 @@ function VirtualizedWorkGroupEntries({
       data-tool-group-scroll=""
       style={{ maxHeight: `calc(min(18rem, 50dvh) + ${expandedContentHeight}px)` }}
       className={cn(
-        "oc-work-scroll scroll-py-6 overflow-x-hidden rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+        "oc-work-scroll scroll-py-6 overflow-x-hidden overscroll-y-none rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
         (fades.top || fades.bottom) && "scrollbar-gutter-stable",
         getVirtualizedScrollFadeClassName(fades),
       )}
@@ -585,18 +688,28 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
         ? gt("Compacting…")
         : workingWord;
   const label = isPreparingWorktree ? (
-    <OcShimmer text={shimmerText} speedPxS={OC_TIMING.SHIMMER_SPEED_PX_S} />
+    <OcShimmer
+      text={shimmerText}
+      speedPxS={OC_TIMING.SHIMMER_SPEED_PX_S}
+      className="oc-shimmer-lead"
+    />
   ) : compacting ? (
     <CompactingLabel createdAt={row.createdAt} />
   ) : row.createdAt ? (
-    <span className="inline-flex items-center gap-1.5">
-      <OcShimmer text={workingWord} speedPxS={OC_TIMING.SHIMMER_SPEED_PX_S} />
-      <span className="oc-time-text oc-text-faint inline-flex items-center">
-        <WorkingTimer createdAt={row.createdAt} />
-      </span>
+    <span className="inline-flex h-4 items-center gap-1.5 leading-4">
+      <OcShimmer
+        text={workingWord}
+        speedPxS={OC_TIMING.SHIMMER_SPEED_PX_S}
+        className="oc-shimmer-lead"
+      />
+      <WorkingTimer createdAt={row.createdAt} />
     </span>
   ) : (
-    <OcShimmer text={workingWord} speedPxS={OC_TIMING.SHIMMER_SPEED_PX_S} />
+    <OcShimmer
+      text={workingWord}
+      speedPxS={OC_TIMING.SHIMMER_SPEED_PX_S}
+      className="oc-shimmer-lead"
+    />
   );
   return (
     <div
@@ -822,7 +935,10 @@ export function LiveWorkEntryTimelineRow({
   return (
     <button
       type="button"
-      className="oc-trigger oc-row-group group/live-work min-h-7 items-center justify-start gap-1.5 text-left"
+      className={cn(
+        "oc-trigger oc-row-group group/live-work min-h-7 items-center justify-start gap-1.5 text-left",
+        row.active && "oc-work-entry-enter",
+      )}
       aria-label={
         failed
           ? gt("{label}, tool call failed", {
@@ -847,7 +963,7 @@ export function LiveWorkEntryTimelineRow({
             )
           }
           iconName={workEntryIconName(row.entry)}
-          toolIcon={row.entry.toolIcon ?? row.entry.toolSource?.icon}
+          toolIcon={resolveWorkEntryToolIcon(row.entry)}
           failed={failed}
           active={row.active}
           shimmer={row.active && row.entry.itemType === "reasoning"}

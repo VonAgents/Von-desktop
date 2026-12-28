@@ -2,6 +2,7 @@ import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
 import {
+  resolveConnectorToolAppName,
   resolveT3McpToolDefinition,
   type DeckMcpToolPresentation,
 } from "./deckMcpToolPresentation.ts";
@@ -122,6 +123,9 @@ const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
   ["Preview an HTML page", msg("Preview an HTML page")],
   ["Render an HTML page", msg("Render an HTML page")],
   ["Send a message", msg("Send a message")],
+  ["Check connected apps", msg("Check connected apps")],
+  ["Search app actions", msg("Search app actions")],
+  ["Use a connected app", msg("Use a connected app")],
 ]);
 
 /** @public */
@@ -132,6 +136,20 @@ export function resolveT3McpToolPresentation(
 ): DeckMcpToolPresentation | null {
   const definition = resolveT3McpToolDefinition(toolName, input);
   if (definition === null) return null;
+  const appName = resolveConnectorToolAppName(toolName, input);
+  if (appName !== null) {
+    const connectorDisplay =
+      definition.summaryAction === "connectors-execute"
+        ? resolve(msg("Use {app}", { app: appName }))
+        : definition.summaryAction === "connectors-search"
+          ? resolve(msg("Search {app} actions", { app: appName }))
+          : definition.summaryAction === "connectors-list"
+            ? resolve(msg("Check {app}", { app: appName }))
+            : undefined;
+    if (connectorDisplay !== undefined) {
+      return { displayName: connectorDisplay, logo: "deck-code" };
+    }
+  }
   const displayName = DISPLAY_NAMES.get(definition.displayName);
   return {
     displayName: displayName === undefined ? definition.displayName : resolve(displayName),

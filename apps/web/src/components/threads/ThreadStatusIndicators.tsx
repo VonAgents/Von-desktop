@@ -889,10 +889,12 @@ export function ThreadTerminalStatusButton({
   threadRef,
   terminalIds,
   onThreadActivate,
+  iconClassName = "size-3.5",
 }: {
   threadRef: ScopedThreadRef;
   terminalIds: readonly string[];
   onThreadActivate: (threadRef: ScopedThreadRef) => void;
+  iconClassName?: string;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -927,7 +929,7 @@ export function ThreadTerminalStatusButton({
       label={label}
     >
       <SmoothTerminalIcon
-        className="size-3.5"
+        className={iconClassName}
         animated
         onAnimationStart={synchronizeTerminalPulse}
       />

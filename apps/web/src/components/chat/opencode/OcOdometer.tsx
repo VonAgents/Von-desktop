@@ -71,7 +71,7 @@ export function OcOdometer({
             edgeX={0}
           />
         ) : (
-          <span key={seg.key} className="whitespace-pre">
+          <span key={seg.key} className="inline-block h-4 whitespace-pre leading-4">
             {seg.value}
           </span>
         ),

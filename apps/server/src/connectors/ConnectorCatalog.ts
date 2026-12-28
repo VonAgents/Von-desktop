@@ -30,11 +30,11 @@ const entry = (
 });
 
 /**
- * Curated high-coverage workstation connectors backed by Composio Managed Auth.
- * All connectors operate globally across every project.
+ * Curated 72 connectors spanning all major professions.
+ * Every entry is verified with an active free Composio managed OAuth config.
  */
 export const CURATED_CONNECTORS: ReadonlyArray<CuratedConnectorSeed> = [
-  // Email, Calendar & Meetings (8)
+  // Email & Calendar (8)
   entry(
     "gmail",
     "gmail",
@@ -76,6 +76,14 @@ export const CURATED_CONNECTORS: ReadonlyArray<CuratedConnectorSeed> = [
     ["Create meeting", "List meetings", "Get recording"],
   ),
   entry(
+    "fathom",
+    "fathom",
+    "Fathom",
+    "Access AI meeting recordings, summaries, and action items.",
+    "email_meetings",
+    ["List meetings", "Get summary", "Get transcript"],
+  ),
+  entry(
     "calendly",
     "calendly",
     "Calendly",
@@ -91,16 +99,8 @@ export const CURATED_CONNECTORS: ReadonlyArray<CuratedConnectorSeed> = [
     "email_meetings",
     ["List bookings", "Create booking", "Check availability"],
   ),
-  entry(
-    "loom",
-    "loom",
-    "Loom",
-    "Retrieve Loom video links, summaries, and transcripts.",
-    "email_meetings",
-    ["List videos", "Get transcript", "Get video details"],
-  ),
 
-  // Team Chat & Messaging (6)
+  // Messaging (4)
   entry(
     "slack",
     "slack",
@@ -133,21 +133,8 @@ export const CURATED_CONNECTORS: ReadonlyArray<CuratedConnectorSeed> = [
     "chat",
     ["Send message", "Send template", "List conversations"],
   ),
-  entry(
-    "telegram",
-    "telegram",
-    "Telegram",
-    "Send messages and manage Telegram bot chats.",
-    "chat",
-    ["Send message", "Get updates", "List chats"],
-  ),
-  entry("twilio", "twilio", "Twilio", "Send SMS/MMS messages and inspect delivery logs.", "chat", [
-    "Send SMS",
-    "List messages",
-    "Get call logs",
-  ]),
 
-  // Software Engineering, Code & DevOps (16)
+  // Development, Data & AI (11)
   entry(
     "github",
     "github",
@@ -189,28 +176,12 @@ export const CURATED_CONNECTORS: ReadonlyArray<CuratedConnectorSeed> = [
     ["Create issue", "Search JQL", "Transition issue", "Add comment"],
   ),
   entry(
-    "shortcut",
-    "shortcut",
-    "Shortcut",
-    "Manage Shortcut stories, epics, and iterations.",
-    "dev_infra",
-    ["Create story", "Search stories", "Update story"],
-  ),
-  entry(
     "sentry",
     "sentry",
     "Sentry",
     "Inspect error events, stack traces, and resolve Sentry issues.",
     "dev_infra",
     ["List issues", "Get issue events", "Resolve issue"],
-  ),
-  entry(
-    "datadog",
-    "datadog",
-    "Datadog",
-    "Query logs, metrics, monitors, and incidents in Datadog.",
-    "dev_infra",
-    ["Query logs", "List monitors", "Get metrics"],
   ),
   entry(
     "pagerduty",
@@ -221,30 +192,6 @@ export const CURATED_CONNECTORS: ReadonlyArray<CuratedConnectorSeed> = [
     ["List incidents", "Acknowledge incident", "Get on-call"],
   ),
   entry(
-    "vercel",
-    "vercel",
-    "Vercel",
-    "Inspect deployments, build logs, domains, and environment variables.",
-    "dev_infra",
-    ["List deployments", "Get deployment logs", "List projects"],
-  ),
-  entry(
-    "netlify",
-    "netlify",
-    "Netlify",
-    "Manage Netlify sites, builds, and deploy previews.",
-    "dev_infra",
-    ["List sites", "List deploys", "Trigger build"],
-  ),
-  entry(
-    "cloudflare",
-    "cloudflare",
-    "Cloudflare",
-    "Manage DNS records, Workers, KV, and zone analytics.",
-    "dev_infra",
-    ["List DNS records", "Purge cache", "List Workers"],
-  ),
-  entry(
     "supabase",
     "supabase",
     "Supabase",
@@ -253,31 +200,31 @@ export const CURATED_CONNECTORS: ReadonlyArray<CuratedConnectorSeed> = [
     ["Run SQL query", "List tables", "List projects"],
   ),
   entry(
-    "neon",
-    "neon",
-    "Neon",
-    "Manage Neon Postgres branches, databases, and endpoints.",
+    "prisma",
+    "prisma",
+    "Prisma",
+    "Inspect Prisma databases, projects, and Postgres environments.",
     "dev_infra",
-    ["List projects", "Create branch", "List branches"],
+    ["List projects", "Inspect database"],
   ),
   entry(
-    "aws",
-    "aws",
-    "AWS",
-    "Interact with AWS S3, Lambda, EC2, and CloudWatch resources.",
+    "googlebigquery",
+    "googlebigquery",
+    "Google BigQuery",
+    "Run analytics SQL queries and explore warehouse datasets.",
     "dev_infra",
-    ["List S3 buckets", "Invoke Lambda", "Query CloudWatch"],
+    ["Run SQL query", "List datasets", "List tables"],
   ),
   entry(
-    "dockerhub",
-    "dockerhub",
-    "Docker Hub",
-    "Search container repositories, tags, and image metadata.",
+    "hugging_face",
+    "hugging_face",
+    "Hugging Face",
+    "Search models, datasets, Spaces, and AI research repos.",
     "dev_infra",
-    ["List repositories", "List tags", "Get image details"],
+    ["Search models", "Search datasets", "Get repo details"],
   ),
 
-  // Docs, Knowledge & PM (12)
+  // Docs, Office, Storage & Tasks (21)
   entry(
     "notion",
     "notion",
@@ -319,6 +266,62 @@ export const CURATED_CONNECTORS: ReadonlyArray<CuratedConnectorSeed> = [
     ["Get presentation", "Create presentation", "Add slide"],
   ),
   entry(
+    "googletasks",
+    "googletasks",
+    "Google Tasks",
+    "View task lists, add reminders, and check off to-dos.",
+    "docs_pm",
+    ["List tasks", "Create task", "Complete task"],
+  ),
+  entry(
+    "dropbox",
+    "dropbox",
+    "Dropbox",
+    "Find, organize, read, and share files stored in Dropbox.",
+    "docs_pm",
+    ["Search files", "List folder", "Share link"],
+  ),
+  entry(
+    "one_drive",
+    "one_drive",
+    "OneDrive",
+    "Search, browse, and share files across Microsoft OneDrive.",
+    "docs_pm",
+    ["Search files", "List items", "Create share link"],
+  ),
+  entry(
+    "box",
+    "box",
+    "Box",
+    "Manage enterprise files, folders, collaborations, and links.",
+    "docs_pm",
+    ["Search files", "List folder", "Get file info"],
+  ),
+  entry(
+    "microsoft_word",
+    "microsoft_word",
+    "Microsoft Word",
+    "Read, organize, and work with Word documents in Microsoft 365.",
+    "docs_pm",
+    ["Get document", "List documents", "Create file"],
+  ),
+  entry(
+    "excel",
+    "excel",
+    "Microsoft Excel",
+    "Read workbooks, analyze sheets, and update Excel rows.",
+    "docs_pm",
+    ["Read range", "List sheets", "Update rows"],
+  ),
+  entry(
+    "microsoft_powerpoint",
+    "microsoft_powerpoint",
+    "Microsoft PowerPoint",
+    "Review and manage PowerPoint decks across Microsoft 365.",
+    "docs_pm",
+    ["List presentations", "Get slides"],
+  ),
+  entry(
     "confluence",
     "confluence",
     "Confluence",
@@ -326,11 +329,6 @@ export const CURATED_CONNECTORS: ReadonlyArray<CuratedConnectorSeed> = [
     "docs_pm",
     ["Search content", "Create page", "Update page"],
   ),
-  entry("coda", "coda", "Coda", "Read and update Coda docs, tables, and rows.", "docs_pm", [
-    "List docs",
-    "List rows",
-    "Upsert row",
-  ]),
   entry(
     "airtable",
     "airtable",
@@ -371,8 +369,32 @@ export const CURATED_CONNECTORS: ReadonlyArray<CuratedConnectorSeed> = [
     "docs_pm",
     ["Create card", "Move card", "List boards"],
   ),
+  entry(
+    "todoist",
+    "todoist",
+    "Todoist",
+    "Manage personal and team tasks, projects, and due dates.",
+    "docs_pm",
+    ["List tasks", "Create task", "Complete task"],
+  ),
+  entry(
+    "basecamp",
+    "basecamp",
+    "Basecamp",
+    "Track Basecamp projects, to-do lists, messages, and schedules.",
+    "docs_pm",
+    ["List projects", "List to-dos", "Post message"],
+  ),
+  entry(
+    "productboard",
+    "productboard",
+    "Productboard",
+    "Organize product feedback, features, and roadmaps.",
+    "docs_pm",
+    ["List features", "List notes", "Create note"],
+  ),
 
-  // Design, Product & Media (7)
+  // Design, Content & Analytics (7)
   entry(
     "figma",
     "figma",
@@ -398,28 +420,12 @@ export const CURATED_CONNECTORS: ReadonlyArray<CuratedConnectorSeed> = [
     ["List boards", "Create sticky note", "Get items"],
   ),
   entry(
-    "posthog",
-    "posthog",
-    "PostHog",
-    "Query product analytics, events, cohorts, and feature flags.",
+    "contentful",
+    "contentful",
+    "Contentful",
+    "Manage CMS entries, assets, and publishing workflows.",
     "design_media",
-    ["Run query", "List feature flags", "List insights"],
-  ),
-  entry(
-    "mixpanel",
-    "mixpanel",
-    "Mixpanel",
-    "Query Mixpanel funnels, retention, and event segmentation.",
-    "design_media",
-    ["Query events", "Get funnel", "List cohorts"],
-  ),
-  entry(
-    "amplitude",
-    "amplitude",
-    "Amplitude",
-    "Inspect Amplitude charts, user activity, and cohorts.",
-    "design_media",
-    ["Get chart", "Search users", "List cohorts"],
+    ["List entries", "Create entry", "Publish content"],
   ),
   entry(
     "youtube",
@@ -429,8 +435,24 @@ export const CURATED_CONNECTORS: ReadonlyArray<CuratedConnectorSeed> = [
     "design_media",
     ["Search videos", "Get video details", "List comments"],
   ),
+  entry(
+    "google_analytics",
+    "google_analytics",
+    "Google Analytics",
+    "Query website traffic, conversions, and audience reports.",
+    "design_media",
+    ["Run report", "List properties", "Check traffic"],
+  ),
+  entry(
+    "google_search_console",
+    "google_search_console",
+    "Search Console",
+    "Inspect SEO clicks, impressions, queries, and indexing status.",
+    "design_media",
+    ["Query search analytics", "List sites", "Inspect URL"],
+  ),
 
-  // Sales, CRM & Marketing (10)
+  // Sales, CRM & Marketing (8)
   entry(
     "hubspot",
     "hubspot",
@@ -464,14 +486,6 @@ export const CURATED_CONNECTORS: ReadonlyArray<CuratedConnectorSeed> = [
     ["Search records", "Create record", "Add note"],
   ),
   entry(
-    "apollo",
-    "apollo",
-    "Apollo.io",
-    "Enrich leads, search prospects, and manage sequences.",
-    "crm_marketing",
-    ["Search people", "Enrich person", "List sequences"],
-  ),
-  entry(
     "linkedin",
     "linkedin",
     "LinkedIn",
@@ -496,23 +510,15 @@ export const CURATED_CONNECTORS: ReadonlyArray<CuratedConnectorSeed> = [
     ["Send email", "Get email status"],
   ),
   entry(
-    "sendgrid",
-    "sendgrid",
-    "SendGrid",
-    "Send emails and manage SendGrid contacts and lists.",
+    "typeform",
+    "typeform",
+    "Typeform",
+    "Inspect forms, pull survey responses, and summarize feedback.",
     "crm_marketing",
-    ["Send email", "List contacts"],
-  ),
-  entry(
-    "twitter",
-    "twitter",
-    "X (Twitter)",
-    "Post tweets, search mentions, and read timelines.",
-    "crm_marketing",
-    ["Create post", "Search posts", "Get user"],
+    ["List forms", "Get responses"],
   ),
 
-  // Customer Support (5)
+  // Support (2)
   entry(
     "intercom",
     "intercom",
@@ -529,32 +535,8 @@ export const CURATED_CONNECTORS: ReadonlyArray<CuratedConnectorSeed> = [
     "support",
     ["Search tickets", "Create ticket", "Add comment"],
   ),
-  entry(
-    "freshdesk",
-    "freshdesk",
-    "Freshdesk",
-    "View support tickets, reply to requesters, and update priorities.",
-    "support",
-    ["List tickets", "Reply to ticket", "Update ticket"],
-  ),
-  entry(
-    "front",
-    "front",
-    "Front",
-    "Manage shared inbox conversations, drafts, and tags.",
-    "support",
-    ["List conversations", "Create draft", "Send reply"],
-  ),
-  entry(
-    "helpscout",
-    "helpscout",
-    "Help Scout",
-    "Inspect customer conversations, mailboxes, and tags.",
-    "support",
-    ["List conversations", "Reply to thread"],
-  ),
 
-  // Finance, E-Commerce & Legal (6)
+  // Finance, Billing, Commerce & Legal (7)
   entry(
     "stripe",
     "stripe",
@@ -572,39 +554,47 @@ export const CURATED_CONNECTORS: ReadonlyArray<CuratedConnectorSeed> = [
     ["List invoices", "Create invoice", "Query expenses"],
   ),
   entry(
-    "xero",
-    "xero",
-    "Xero",
-    "Manage Xero invoices, contacts, and bank transactions.",
+    "freshbooks",
+    "freshbooks",
+    "FreshBooks",
+    "Manage freelance invoices, expenses, clients, and payments.",
     "finance_legal",
-    ["List invoices", "Create invoice", "List contacts"],
+    ["List invoices", "List expenses", "List clients"],
   ),
   entry(
-    "shopify",
-    "shopify",
-    "Shopify",
-    "Manage orders, products, inventory, and customer records.",
+    "harvest",
+    "harvest",
+    "Harvest",
+    "Track billable hours, project budgets, and client invoices.",
     "finance_legal",
-    ["List orders", "Get product", "Update inventory"],
+    ["List time entries", "List projects", "List invoices"],
   ),
   entry(
-    "docusign",
-    "docusign",
-    "DocuSign",
-    "Send envelopes for signature and track signing status.",
+    "square",
+    "square",
+    "Square",
+    "Check point-of-sale payments, orders, customers, and catalog items.",
     "finance_legal",
-    ["Send envelope", "Get envelope status", "List envelopes"],
+    ["List payments", "List orders", "List customers"],
   ),
   entry(
-    "pandadoc",
-    "pandadoc",
-    "PandaDoc",
-    "Create proposals, send documents, and check signature status.",
+    "gumroad",
+    "gumroad",
+    "Gumroad",
+    "Track digital product sales, subscribers, and customer receipts.",
     "finance_legal",
-    ["List documents", "Create document", "Send document"],
+    ["List products", "List sales"],
+  ),
+  entry(
+    "boldsign",
+    "boldsign",
+    "BoldSign",
+    "Send contracts for e-signature and track signing status.",
+    "finance_legal",
+    ["List documents", "Send document", "Check status"],
   ),
 
-  // HR & Recruiting (5)
+  // HR & Recruiting (1)
   entry(
     "greenhouse",
     "greenhouse",
@@ -613,71 +603,23 @@ export const CURATED_CONNECTORS: ReadonlyArray<CuratedConnectorSeed> = [
     "hr_recruiting",
     ["List candidates", "List jobs", "Add note"],
   ),
-  entry(
-    "lever",
-    "lever",
-    "Lever",
-    "Search opportunities, postings, and interview feedback.",
-    "hr_recruiting",
-    ["List opportunities", "List postings", "Add note"],
-  ),
-  entry(
-    "ashby",
-    "ashby",
-    "Ashby",
-    "Manage Ashby candidates, applications, and interview schedules.",
-    "hr_recruiting",
-    ["List candidates", "List jobs", "Add note"],
-  ),
-  entry(
-    "rippling",
-    "rippling",
-    "Rippling",
-    "Read employee directory, teams, and time-off records.",
-    "hr_recruiting",
-    ["List employees", "List teams"],
-  ),
-  entry(
-    "bamboohr",
-    "bamboohr",
-    "BambooHR",
-    "Inspect employee directory and time-off requests.",
-    "hr_recruiting",
-    ["Get directory", "List time off"],
-  ),
 
-  // Research, Web & Search (5)
+  // Education, Research & Community (3)
   entry(
-    "tavily",
-    "tavily",
-    "Tavily",
-    "Run AI-optimized web searches and extract page content.",
+    "google_classroom",
+    "google_classroom",
+    "Google Classroom",
+    "Manage classes, assignments, rosters, and announcements.",
     "research_web",
-    ["Web search", "Extract URL"],
+    ["List courses", "List coursework", "Create announcement"],
   ),
   entry(
-    "exa",
-    "exa",
-    "Exa",
-    "Semantic neural web search and similar-page discovery.",
+    "stack_exchange",
+    "stack_exchange",
+    "Stack Exchange",
+    "Search technical Q&A threads, answers, and accepted solutions.",
     "research_web",
-    ["Semantic search", "Find similar", "Get contents"],
-  ),
-  entry(
-    "perplexity",
-    "perplexity",
-    "Perplexity",
-    "Grounded web research with cited answers.",
-    "research_web",
-    ["Ask Perplexity"],
-  ),
-  entry(
-    "firecrawl",
-    "firecrawl",
-    "Firecrawl",
-    "Crawl websites and convert pages into clean markdown.",
-    "research_web",
-    ["Scrape URL", "Crawl site", "Map site"],
+    ["Search questions", "Get answers"],
   ),
   entry(
     "reddit",

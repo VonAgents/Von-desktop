@@ -27,11 +27,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as SupabaseAuthService from "../auth/SupabaseAuthService.ts";
 import * as ComposioClient from "./ComposioClient.ts";
-import {
-  CURATED_CONNECTORS,
-  CURATED_CONNECTORS_BY_ID,
-  mapComposioCategories,
-} from "./ConnectorCatalog.ts";
+import { CURATED_CONNECTORS, CURATED_CONNECTORS_BY_ID } from "./ConnectorCatalog.ts";
 
 const COMPOSIO_API_KEY_SECRET = "composio_api_key";
 const DEFAULT_COMPOSIO_USER_ID = "deck-code-default";
@@ -65,7 +61,7 @@ interface ConnectorRow {
 }
 
 const WRITE_ACTION_PATTERN =
-  /(?:^|_)(?:CREATE|SEND|POST|PUT|PATCH|UPDATE|DELETE|REMOVE|ARCHIVE|REPLY|COMMENT|APPEND|UPLOAD|SHARE|INVITE|CANCEL|RESOLVE|ACKNOWLEDGE|TRIGGER|PURGE|MOVE|COMPLETE|ADD|UPSERT|RUN_SQL|INVOKE)(?:_|$)/i;
+  /(?:^|_)(?:CREATE|SEND|POST|PUT|PATCH|UPDATE|DELETE|REMOVE|ARCHIVE|REPLY|COMMENT|APPEND|UPLOAD|SHARE|INVITE|CANCEL|RESOLVE|ACKNOWLEDGE|TRIGGER|PURGE|MOVE|COMPLETE|ADD|UPSERT|RUN_SQL|INVOKE|MODIFY|EDIT|INSERT|CLEAR|EMPTY|TRASH|COPY|DUPLICATE|ASSIGN|APPROVE|CLOSE|MERGE|RENAME|REVOKE|FORWARD|PUBLISH|TRANSFER|RESET|ACTIVATE|DEACTIVATE|REPLACE|SET|INITIATES|SUBMIT|REOPEN|TRANSITION|MARK|FLAG|STAR|UNSTAR|PIN|UNPIN|LOCK|UNLOCK|BAN|UNBAN|KICK|MUTE|UNMUTE|SUBSCRIBE|UNSUBSCRIBE)(?:_|$)/i;
 
 export function isWriteActionSlug(slug: string): boolean {
   return WRITE_ACTION_PATTERN.test(slug);
@@ -75,8 +71,73 @@ function normalizeStatus(raw: string | undefined): ConnectorConnectionStatus {
   const upper = (raw ?? "").toUpperCase();
   if (upper === "ACTIVE" || upper === "CONNECTED") return "connected";
   if (upper === "INITIATED" || upper === "INITIALIZING" || upper === "PENDING") return "pending";
-  if (upper === "FAILED" || upper === "ERROR" || upper === "EXPIRED") return "error";
+  if (upper === "FAILED" || upper === "ERROR") return "error";
+  // EXPIRED usually reflects an abandoned or old OAuth link, so treat it cleanly as disconnected.
   return "disconnected";
+}
+
+function statusPriority(status: ConnectorConnectionStatus): number {
+  switch (status) {
+    case "connected":
+      return 3;
+    case "pending":
+      return 2;
+    case "error":
+      return 1;
+    case "disconnected":
+      return 0;
+  }
+}
+
+function accountTimestampMs(account: ComposioClient.ComposioConnectedAccountItem): number {
+  const raw = account.updated_at ?? account.created_at;
+  if (!raw) return 0;
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function pickBestAccount(
+  accounts: ReadonlyArray<ComposioClient.ComposioConnectedAccountItem>,
+  preferredAccountId: string | null,
+): ComposioClient.ComposioConnectedAccountItem | null {
+  let best: ComposioClient.ComposioConnectedAccountItem | null = null;
+  let bestPriority = -1;
+  let bestTime = -1;
+  for (const account of accounts) {
+    const priority = statusPriority(normalizeStatus(account.status));
+    const time = accountTimestampMs(account);
+    if (
+      best === null ||
+      priority > bestPriority ||
+      (priority === bestPriority && time > bestTime) ||
+      (priority === bestPriority && time === bestTime && account.id === preferredAccountId)
+    ) {
+      best = account;
+      bestPriority = priority;
+      bestTime = time;
+    }
+  }
+  return best;
+}
+
+function findCuratedConnector(identifier: string) {
+  const trimmed = identifier.trim();
+  if (!trimmed) return undefined;
+  const direct = CURATED_CONNECTORS_BY_ID.get(trimmed);
+  if (direct) return direct;
+  const lower = trimmed.toLowerCase();
+  const compact = lower.replace(/[\s_-]+/g, "");
+  return CURATED_CONNECTORS.find((item) => {
+    const idLower = item.id.toLowerCase();
+    const slugLower = item.composioToolkitSlug.toLowerCase();
+    return (
+      idLower === lower ||
+      slugLower === lower ||
+      item.name.toLowerCase() === lower ||
+      idLower.replace(/[\s_-]+/g, "") === compact ||
+      slugLower.replace(/[\s_-]+/g, "") === compact
+    );
+  });
 }
 
 function normalizePermission(raw: string | undefined): ConnectorPermissionMode {
@@ -129,6 +190,7 @@ export interface ConnectorServiceShape {
     | {
         readonly kind: "needs_auth";
         readonly connectorId: string;
+        readonly name: string;
         readonly redirectUrl: string | null;
       }
     | { readonly kind: "blocked_read_only"; readonly message: string }
@@ -141,16 +203,38 @@ export class ConnectorService extends Context.Service<ConnectorService, Connecto
   "von/connectors/ConnectorService",
 ) {}
 
+const SYNC_CACHE_TTL_MS = 15_000;
+const SEARCH_ACTIONS_CACHE_TTL_MS = 5 * 60_000;
+const PENDING_ACCOUNT_TTL_MS = 10 * 60_000;
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const supabaseAuth = yield* SupabaseAuthService.SupabaseAuthService;
-  let cachedToolkits: {
-    readonly fetchedAtMs: number;
-    readonly items: ReadonlyArray<ComposioClient.ComposioToolkitItem>;
-  } | null = null;
+  let lastSync: { readonly userId: string; readonly atMs: number } | null = null;
+  const pendingAccounts = new Map<string, { readonly accountId: string; readonly atMs: number }>();
+  const authConfigCache = new Map<string, string>();
+  const searchActionsCache = new Map<
+    string,
+    { readonly atMs: number; readonly items: ReadonlyArray<ComposioClient.ComposioToolItem> }
+  >();
+
+  const invalidateSyncCache = () => {
+    lastSync = null;
+  };
+
+  const getActivePendingAccount = (key: string, nowMs: number): string | null => {
+    const entry = pendingAccounts.get(key);
+    if (!entry) return null;
+    if (nowMs - entry.atMs >= PENDING_ACCOUNT_TTL_MS) {
+      pendingAccounts.delete(key);
+      return null;
+    }
+    return entry.accountId;
+  };
 
   const resolveComposioAuth = Effect.gen(function* () {
+    const proxyAuth = yield* supabaseAuth.getProxyAuth;
     const stored = yield* secrets
       .get(COMPOSIO_API_KEY_SECRET)
       .pipe(Effect.orElseSucceed(() => Option.none()));
@@ -159,7 +243,7 @@ const make = Effect.gen(function* () {
       if (value) {
         return {
           auth: value as ComposioClient.ComposioAuth,
-          userId: DEFAULT_COMPOSIO_USER_ID,
+          userId: proxyAuth?.userId ?? DEFAULT_COMPOSIO_USER_ID,
           source: "stored" as const,
         };
       }
@@ -169,12 +253,11 @@ const make = Effect.gen(function* () {
       if (envKey) {
         return {
           auth: envKey as ComposioClient.ComposioAuth,
-          userId: DEFAULT_COMPOSIO_USER_ID,
+          userId: proxyAuth?.userId ?? DEFAULT_COMPOSIO_USER_ID,
           source: "env" as const,
         };
       }
     }
-    const proxyAuth = yield* supabaseAuth.getProxyAuth;
     if (proxyAuth) {
       return {
         auth: {
@@ -198,8 +281,7 @@ const make = Effect.gen(function* () {
     const resolved = yield* resolveComposioAuth;
     if (!resolved.auth) {
       return yield* new CustomizeRpcError({
-        message:
-          "Unable to authenticate with Von Connectors service. Check your internet connection or add a Composio API key in Customize → Connectors.",
+        message: "Sign in to your Von account to connect apps.",
       });
     }
     return { auth: resolved.auth, userId: resolved.userId };
@@ -325,27 +407,66 @@ const make = Effect.gen(function* () {
   const syncWithComposio = Effect.fn("ConnectorService.syncWithComposio")(function* (
     auth: ComposioClient.ComposioAuth,
     userId: string,
+    force = false,
   ) {
-    const remoteAccounts = yield* ComposioClient.listConnectedAccounts(auth, userId).pipe(
-      Effect.orElseSucceed(() => [] as ReadonlyArray<ComposioClient.ComposioConnectedAccountItem>),
+    const nowMs = yield* Clock.currentTimeMillis;
+    if (
+      !force &&
+      lastSync &&
+      lastSync.userId === userId &&
+      nowMs - lastSync.atMs < SYNC_CACHE_TTL_MS
+    ) {
+      return;
+    }
+    const remoteResult = yield* ComposioClient.listConnectedAccounts(auth, userId).pipe(
+      Effect.asSome,
+      Effect.orElseSucceed(() =>
+        Option.none<ReadonlyArray<ComposioClient.ComposioConnectedAccountItem>>(),
+      ),
     );
+    if (Option.isNone(remoteResult)) return;
+    lastSync = { userId, atMs: nowMs };
+
+    const grouped = new Map<string, Array<ComposioClient.ComposioConnectedAccountItem>>();
+    for (const account of remoteResult.value) {
+      const slug = account.toolkit?.slug?.toLowerCase();
+      if (!slug) continue;
+      const bucket = grouped.get(slug);
+      if (bucket) bucket.push(account);
+      else grouped.set(slug, [account]);
+    }
 
     const rows = yield* readAllRows();
     const rowBySlug = new Map(rows.map((r) => [r.composio_toolkit_slug.toLowerCase(), r]));
+    const seenSlugs = new Set<string>();
 
-    for (const account of remoteAccounts) {
-      const slug = account.toolkit?.slug?.toLowerCase();
-      if (!slug) continue;
-      const normalized = normalizeStatus(account.status);
+    for (const [slug, accounts] of grouped) {
+      seenSlugs.add(slug);
       const existing = rowBySlug.get(slug);
-      const curated = CURATED_CONNECTORS.find((c) => c.composioToolkitSlug.toLowerCase() === slug);
+      const curated = findCuratedConnector(slug);
       const connectorId = existing?.connector_id ?? curated?.id ?? slug;
-      const label = account.alias ?? account.word_id ?? null;
+      // Preserve an active in-flight reconnect so polling verifies the new OAuth link instead of the old account.
+      if (getActivePendingAccount(connectorId, nowMs) || getActivePendingAccount(slug, nowMs)) {
+        continue;
+      }
+      const best = pickBestAccount(accounts, existing?.composio_account_id ?? null);
+      if (!best) continue;
+
+      const normalized = normalizeStatus(best.status);
+      const label = best.alias ?? best.word_id ?? null;
+      const nextAccountId = normalized === "disconnected" ? null : best.id;
+      const nextLabel =
+        normalized === "disconnected" ? null : (label ?? existing?.account_label ?? null);
+      const nextError = normalized === "error" ? `Account status: ${best.status}` : null;
+
+      if (normalized === "disconnected" && !existing) continue;
 
       if (
         !existing ||
-        existing.composio_account_id !== account.id ||
-        existing.status !== normalized
+        existing.composio_account_id !== nextAccountId ||
+        existing.status !== normalized ||
+        existing.account_label !== nextLabel ||
+        existing.last_error !== nextError
       ) {
         yield* upsertRow({
           connectorId,
@@ -355,61 +476,57 @@ const make = Effect.gen(function* () {
           category: existing?.category ?? curated?.category ?? "other",
           logoUrl:
             existing?.logo_url ?? curated?.logoUrl ?? `https://logos.composio.dev/api/${slug}`,
-          composioAccountId: account.id,
+          composioAccountId: nextAccountId,
           status: normalized,
-          accountLabel: label ?? existing?.account_label ?? null,
+          accountLabel: nextLabel,
           permissionMode: normalizePermission(existing?.permission_mode),
-          lastError: normalized === "error" ? `Account status: ${account.status}` : null,
+          lastError: nextError,
+        });
+      }
+    }
+
+    for (const row of rows) {
+      const slug = row.composio_toolkit_slug.toLowerCase();
+      if (seenSlugs.has(slug)) continue;
+      if (getActivePendingAccount(row.connector_id, nowMs) || getActivePendingAccount(slug, nowMs))
+        continue;
+      if (row.composio_account_id !== null || row.status !== "disconnected") {
+        yield* upsertRow({
+          connectorId: row.connector_id,
+          composioToolkitSlug: row.composio_toolkit_slug,
+          name: row.name,
+          description: row.description,
+          category: row.category,
+          logoUrl: row.logo_url,
+          composioAccountId: null,
+          status: "disconnected",
+          accountLabel: null,
+          permissionMode: normalizePermission(row.permission_mode),
+          lastError: null,
         });
       }
     }
   });
 
-  const loadAllComposioToolkits = Effect.fn("ConnectorService.loadAllComposioToolkits")(function* (
-    auth: ComposioClient.ComposioAuth,
-  ) {
-    const nowMs = yield* Clock.currentTimeMillis;
-    if (cachedToolkits && nowMs - cachedToolkits.fetchedAtMs < 15 * 60 * 1000) {
-      return cachedToolkits.items;
-    }
-    const items = yield* ComposioClient.listAllToolkits(auth).pipe(
-      Effect.orElseSucceed(() => [] as ReadonlyArray<ComposioClient.ComposioToolkitItem>),
-    );
-    if (items.length > 0) {
-      cachedToolkits = { fetchedAtMs: nowMs, items };
-    }
-    return items;
-  });
-
   const list: ConnectorServiceShape["list"] = Effect.gen(function* () {
     const { auth, userId, source } = yield* resolveComposioAuth;
-    const remoteToolkits = auth
-      ? yield* loadAllComposioToolkits(auth)
-      : ([] as ReadonlyArray<ComposioClient.ComposioToolkitItem>);
     if (auth) {
       yield* syncWithComposio(auth, userId);
     }
     const rows = yield* readAllRows();
     const rowById = new Map(rows.map((r) => [r.connector_id, r]));
-    const rowBySlug = new Map(rows.map((r) => [r.composio_toolkit_slug.toLowerCase(), r]));
 
     const items: Array<ConnectorCatalogItem> = [];
+    const seenIds = new Set<string>();
     const seenSlugs = new Set<string>();
-    const remoteBySlug = new Map(remoteToolkits.map((tk) => [tk.slug.toLowerCase(), tk] as const));
 
     for (const seed of CURATED_CONNECTORS) {
       const slug = seed.composioToolkitSlug.toLowerCase();
+      seenIds.add(seed.id);
       seenSlugs.add(slug);
-      const remoteTk = remoteBySlug.get(slug);
-      const remoteAppUrl = remoteTk?.meta?.app_url;
-      const remoteLogoUrl = remoteTk?.meta?.logo;
       const row = rowById.get(seed.id);
       if (row) {
-        items.push({
-          ...buildItemFromRow(row),
-          ...(remoteLogoUrl ? { logoUrl: remoteLogoUrl } : {}),
-          ...(remoteAppUrl ? { appUrl: remoteAppUrl } : {}),
-        });
+        items.push(buildItemFromRow(row));
       } else {
         items.push({
           id: seed.id,
@@ -417,8 +534,7 @@ const make = Effect.gen(function* () {
           name: seed.name,
           description: seed.description,
           category: seed.category,
-          logoUrl: remoteLogoUrl || seed.logoUrl,
-          ...(remoteAppUrl ? { appUrl: remoteAppUrl } : {}),
+          logoUrl: seed.logoUrl,
           popularActions: [...seed.popularActions],
           status: "disconnected",
           accountLabel: null,
@@ -429,39 +545,10 @@ const make = Effect.gen(function* () {
       }
     }
 
-    for (const tk of remoteToolkits) {
-      const slug = tk.slug.toLowerCase();
-      if (!slug || seenSlugs.has(slug)) continue;
-      seenSlugs.add(slug);
-      const row = rowBySlug.get(slug);
-      if (row) {
-        items.push({
-          ...buildItemFromRow(row),
-          ...(tk.meta?.app_url ? { appUrl: tk.meta.app_url } : {}),
-        });
-        continue;
-      }
-      const resolvedLogo = tk.meta?.logo || `https://logos.composio.dev/api/${slug}`;
-      items.push({
-        id: slug,
-        composioToolkitSlug: tk.slug,
-        name: tk.name || tk.slug,
-        description: tk.meta?.description ?? "",
-        category: mapComposioCategories(tk.meta?.categories),
-        ...(resolvedLogo ? { logoUrl: resolvedLogo } : {}),
-        ...(tk.meta?.app_url ? { appUrl: tk.meta.app_url } : {}),
-        popularActions: [],
-        status: "disconnected",
-        accountLabel: null,
-        composioAccountId: null,
-        permissionMode: "ask_write",
-        lastError: null,
-      });
-    }
-
     for (const row of rows) {
       const slug = row.composio_toolkit_slug.toLowerCase();
-      if (!CURATED_CONNECTORS_BY_ID.has(row.connector_id) && !seenSlugs.has(slug)) {
+      if (!seenIds.has(row.connector_id) && !seenSlugs.has(slug)) {
+        if (row.status === "disconnected") continue;
         items.push(buildItemFromRow(row));
       }
     }
@@ -485,6 +572,10 @@ const make = Effect.gen(function* () {
           .set(COMPOSIO_API_KEY_SECRET, textEncoder.encode(input.apiKey))
           .pipe(Effect.mapError(toRpcError));
       }
+      authConfigCache.clear();
+      pendingAccounts.clear();
+      searchActionsCache.clear();
+      invalidateSyncCache();
       return yield* list;
     },
   );
@@ -531,13 +622,14 @@ const make = Effect.gen(function* () {
   const connect: ConnectorServiceShape["connect"] = Effect.fn("ConnectorService.connect")(
     function* (input) {
       const { auth, userId } = yield* requireComposioAuth;
-      const curated = CURATED_CONNECTORS_BY_ID.get(input.connectorId);
-      const existing = yield* readRow(input.connectorId);
+      const curated = findCuratedConnector(input.connectorId);
+      const resolvedId = curated?.id ?? input.connectorId.trim().toLowerCase();
+      const existing = (yield* readRow(input.connectorId)) ?? (yield* readRow(resolvedId));
       const toolkitSlug =
         input.composioToolkitSlug ??
         curated?.composioToolkitSlug ??
         existing?.composio_toolkit_slug ??
-        input.connectorId;
+        resolvedId;
       const name = input.name ?? curated?.name ?? existing?.name ?? toolkitSlug;
       const description = input.description ?? curated?.description ?? existing?.description ?? "";
       const category = curated?.category ?? existing?.category ?? "other";
@@ -547,25 +639,46 @@ const make = Effect.gen(function* () {
         existing?.logo_url ??
         `https://logos.composio.dev/api/${toolkitSlug}`;
 
-      const authConfigId = yield* ComposioClient.ensureManagedAuthConfig(auth, toolkitSlug).pipe(
-        Effect.mapError(toRpcError),
-      );
+      const authCacheKey = `${typeof auth === "string" ? "key" : "proxy"}:${toolkitSlug.toLowerCase()}`;
+      let authConfigId = authConfigCache.get(authCacheKey);
+      if (!authConfigId) {
+        authConfigId = yield* ComposioClient.ensureManagedAuthConfig(auth, toolkitSlug).pipe(
+          Effect.mapError(toRpcError),
+        );
+        authConfigCache.set(authCacheKey, authConfigId);
+      }
       const linked = yield* ComposioClient.initiateConnectedAccountLink(auth, {
         authConfigId,
         userId,
-      }).pipe(Effect.mapError(toRpcError));
+      }).pipe(
+        Effect.tapError(() =>
+          Effect.sync(() => {
+            authConfigCache.delete(authCacheKey);
+          }),
+        ),
+        Effect.mapError(toRpcError),
+      );
 
       const accountId = linked.connected_account_id ?? linked.id;
       if (!accountId) {
         return yield* new CustomizeRpcError({
-          message: `Composio did not return a connected account ID for ${name}.`,
+          message: `Could not start sign-in for ${name}.`,
         });
       }
       const redirectUrl = linked.redirect_url ?? linked.redirectUrl ?? null;
       const status = redirectUrl ? "pending" : normalizeStatus(linked.status ?? "ACTIVE");
+      const targetConnectorId = existing?.connector_id ?? resolvedId;
+
+      if (redirectUrl) {
+        const nowMs = yield* Clock.currentTimeMillis;
+        pendingAccounts.set(targetConnectorId, { accountId, atMs: nowMs });
+      } else {
+        pendingAccounts.delete(targetConnectorId);
+      }
+      invalidateSyncCache();
 
       yield* upsertRow({
-        connectorId: input.connectorId,
+        connectorId: targetConnectorId,
         composioToolkitSlug: toolkitSlug,
         name,
         description,
@@ -579,7 +692,7 @@ const make = Effect.gen(function* () {
       });
 
       return {
-        connectorId: input.connectorId,
+        connectorId: targetConnectorId,
         composioAccountId: accountId,
         redirectUrl,
         status,
@@ -589,18 +702,25 @@ const make = Effect.gen(function* () {
 
   const poll: ConnectorServiceShape["poll"] = Effect.fn("ConnectorService.poll")(function* (input) {
     const { auth } = yield* requireComposioAuth;
-    const row = yield* readRow(input.connectorId);
-    if (!row || !row.composio_account_id) {
-      const curated = CURATED_CONNECTORS_BY_ID.get(input.connectorId);
-      const resolvedLogo = curated?.logoUrl;
+    const nowMs = yield* Clock.currentTimeMillis;
+    const curatedFallback = findCuratedConnector(input.connectorId);
+    const row =
+      (yield* readRow(input.connectorId)) ??
+      (curatedFallback ? yield* readRow(curatedFallback.id) : null);
+    const pendingId =
+      getActivePendingAccount(input.connectorId, nowMs) ??
+      (row ? getActivePendingAccount(row.connector_id, nowMs) : null);
+    const pollAccountId = pendingId ?? row?.composio_account_id ?? null;
+    if (!row || !pollAccountId) {
+      const resolvedLogo = curatedFallback?.logoUrl;
       return {
-        id: input.connectorId,
-        composioToolkitSlug: curated?.composioToolkitSlug ?? input.connectorId,
-        name: curated?.name ?? input.connectorId,
-        description: curated?.description ?? "",
-        category: curated?.category ?? "other",
+        id: curatedFallback?.id ?? input.connectorId,
+        composioToolkitSlug: curatedFallback?.composioToolkitSlug ?? input.connectorId,
+        name: curatedFallback?.name ?? input.connectorId,
+        description: curatedFallback?.description ?? "",
+        category: curatedFallback?.category ?? "other",
         ...(resolvedLogo ? { logoUrl: resolvedLogo } : {}),
-        popularActions: curated ? [...curated.popularActions] : [],
+        popularActions: curatedFallback ? [...curatedFallback.popularActions] : [],
         status: "disconnected",
         accountLabel: null,
         composioAccountId: null,
@@ -609,11 +729,17 @@ const make = Effect.gen(function* () {
       };
     }
 
-    const remote = yield* ComposioClient.getConnectedAccount(auth, row.composio_account_id).pipe(
+    const remote = yield* ComposioClient.getConnectedAccount(auth, pollAccountId).pipe(
       Effect.mapError(toRpcError),
     );
     const nextStatus = normalizeStatus(remote.status);
     const nextLabel = remote.alias ?? remote.word_id ?? row.account_label;
+
+    if (nextStatus === "connected" || nextStatus === "error" || nextStatus === "disconnected") {
+      pendingAccounts.delete(row.connector_id);
+      pendingAccounts.delete(input.connectorId);
+      invalidateSyncCache();
+    }
 
     yield* upsertRow({
       connectorId: row.connector_id,
@@ -622,14 +748,14 @@ const make = Effect.gen(function* () {
       description: row.description,
       category: row.category,
       logoUrl: row.logo_url,
-      composioAccountId: row.composio_account_id,
+      composioAccountId: nextStatus === "disconnected" ? null : pollAccountId,
       status: nextStatus,
-      accountLabel: nextLabel,
+      accountLabel: nextStatus === "disconnected" ? null : nextLabel,
       permissionMode: normalizePermission(row.permission_mode),
       lastError: nextStatus === "error" ? `Account status: ${remote.status}` : null,
     });
 
-    const updated = yield* readRow(input.connectorId);
+    const updated = yield* readRow(row.connector_id);
     return updated ? buildItemFromRow(updated) : buildItemFromRow(row);
   });
 
@@ -666,19 +792,38 @@ const make = Effect.gen(function* () {
 
   const disconnect: ConnectorServiceShape["disconnect"] = Effect.fn("ConnectorService.disconnect")(
     function* (input) {
-      const row = yield* readRow(input.connectorId);
-      if (row?.composio_account_id) {
-        const { auth } = yield* resolveComposioAuth;
-        if (auth) {
-          yield* ComposioClient.deleteConnectedAccount(auth, row.composio_account_id).pipe(
-            Effect.ignore,
-          );
+      const curated = findCuratedConnector(input.connectorId);
+      const row =
+        (yield* readRow(input.connectorId)) ?? (curated ? yield* readRow(curated.id) : null);
+      const targetSlug = (
+        row?.composio_toolkit_slug ??
+        curated?.composioToolkitSlug ??
+        input.connectorId
+      ).toLowerCase();
+      const { auth, userId } = yield* resolveComposioAuth;
+      if (auth) {
+        const accountIdsToDelete = new Set<string>();
+        if (row?.composio_account_id) accountIdsToDelete.add(row.composio_account_id);
+        const remoteAccounts = yield* ComposioClient.listConnectedAccounts(auth, userId).pipe(
+          Effect.orElseSucceed(
+            () => [] as ReadonlyArray<ComposioClient.ComposioConnectedAccountItem>,
+          ),
+        );
+        for (const account of remoteAccounts) {
+          if (account.toolkit?.slug?.toLowerCase() === targetSlug) {
+            accountIdsToDelete.add(account.id);
+          }
+        }
+        for (const accountId of accountIdsToDelete) {
+          yield* ComposioClient.deleteConnectedAccount(auth, accountId).pipe(Effect.ignore);
         }
       }
+      pendingAccounts.delete(row?.connector_id ?? input.connectorId);
+      invalidateSyncCache();
       yield* sql`
-      DELETE FROM connector_connections
-      WHERE connector_id = ${input.connectorId}
-    `.pipe(Effect.asVoid, Effect.mapError(toRpcError));
+        DELETE FROM connector_connections
+        WHERE connector_id = ${row?.connector_id ?? input.connectorId}
+      `.pipe(Effect.asVoid, Effect.mapError(toRpcError));
     },
   );
 
@@ -706,26 +851,52 @@ const make = Effect.gen(function* () {
   const searchActions: ConnectorServiceShape["searchActions"] = Effect.fn(
     "ConnectorService.searchActions",
   )(function* (input) {
+    const limit = input.limit ?? 10;
+    const cacheKey = `${input.toolkitSlug.toLowerCase()}::${input.query.trim().toLowerCase()}::${limit}`;
+    const nowMs = yield* Clock.currentTimeMillis;
+    const cached = searchActionsCache.get(cacheKey);
+    if (cached && nowMs - cached.atMs < SEARCH_ACTIONS_CACHE_TTL_MS) {
+      return cached.items;
+    }
     const { auth } = yield* requireComposioAuth;
-    return yield* ComposioClient.listTools(auth, {
+    const items = yield* ComposioClient.listTools(auth, {
       toolkitSlug: input.toolkitSlug,
       search: input.query,
-      limit: input.limit ?? 10,
+      limit,
     }).pipe(Effect.mapError(toRpcError));
+    if (searchActionsCache.size >= 200) searchActionsCache.clear();
+    searchActionsCache.set(cacheKey, { atMs: nowMs, items });
+    return items;
   });
 
   const executeAction: ConnectorServiceShape["executeAction"] = Effect.fn(
     "ConnectorService.executeAction",
   )(function* (input) {
     const { auth, userId } = yield* requireComposioAuth;
-    const row = yield* readRow(input.connectorId);
+    const curated = findCuratedConnector(input.connectorId);
+    const resolvedId = curated?.id ?? input.connectorId.trim().toLowerCase();
+    const resolveRow = Effect.gen(function* () {
+      const direct = (yield* readRow(input.connectorId)) ?? (yield* readRow(resolvedId));
+      if (direct) return direct;
+      const all = yield* readAllRows();
+      const target = resolvedId;
+      return all.find((r) => r.composio_toolkit_slug.toLowerCase() === target) ?? null;
+    });
+
+    let row = yield* resolveRow;
     if (!row || normalizeStatus(row.status) !== "connected" || !row.composio_account_id) {
-      const initiated = yield* connect({ connectorId: input.connectorId }).pipe(
+      yield* syncWithComposio(auth, userId, true);
+      row = yield* resolveRow;
+    }
+
+    if (!row || normalizeStatus(row.status) !== "connected" || !row.composio_account_id) {
+      const initiated = yield* connect({ connectorId: resolvedId }).pipe(
         Effect.orElseSucceed(() => null),
       );
       return {
         kind: "needs_auth" as const,
-        connectorId: input.connectorId,
+        connectorId: row?.connector_id ?? resolvedId,
+        name: row?.name ?? curated?.name ?? resolvedId,
         redirectUrl: initiated?.redirectUrl ?? null,
       };
     }
@@ -735,7 +906,7 @@ const make = Effect.gen(function* () {
     if (isWrite && mode === "read_only") {
       return {
         kind: "blocked_read_only" as const,
-        message: `${row.name} is set to Read-only. Change its permission in Customize → Connectors to run ${input.actionSlug}.`,
+        message: `${row.name} is set to Read-only. Change its permission in Plugins to run ${input.actionSlug}.`,
       };
     }
     if (isWrite && mode === "ask_write" && !input.bypassAskWrite) {

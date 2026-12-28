@@ -5357,7 +5357,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             const artifacts = yield* buildTodoListArtifacts({
               context,
               nativeItemId: `turn-plan:${payload.turnId}`,
-              status: "active",
+              status:
+                steps.length > 0 && steps.every((step) => step.status === "completed")
+                  ? "completed"
+                  : "active",
               // Each update is a complete snapshot; nothing later completes the item.
               completed: true,
               ...(explanation === undefined ? {} : { explanation }),

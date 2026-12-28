@@ -1,5 +1,9 @@
 import { PullRequestGlyph } from "../../pullRequest/pullRequestIcons";
 import { type ToolActivityIcon } from "@von/contracts";
+import {
+  isComposioConnectorLogoUrl,
+  isDarkMonochromeConnectorLogoUrl,
+} from "@von/shared/deckMcpToolPresentation";
 import { toolActivityFaviconUrl } from "@von/shared/favicon";
 import { getProjectFaviconCacheKey } from "@von/shared/projectFavicon";
 import { use, useState } from "react";
@@ -195,7 +199,8 @@ function ToolActivityImageIcon(props: {
         <span
           className={cn(
             props.className,
-            "inline-block overflow-hidden rounded-xs bg-background",
+            "inline-block overflow-hidden rounded-xs",
+            isComposioConnectorLogoUrl(displayedSrc) ? "bg-transparent" : "bg-background",
             props.muted && "dark:opacity-70",
           )}
         >
@@ -205,7 +210,11 @@ function ToolActivityImageIcon(props: {
             aria-hidden
             decoding="async"
             referrerPolicy="no-referrer"
-            className={cn("block size-full object-contain", props.muted && "light:brightness-70")}
+            className={cn(
+              "block size-full object-contain",
+              isDarkMonochromeConnectorLogoUrl(displayedSrc) && "dark:invert",
+              props.muted && "light:brightness-70",
+            )}
             onError={() => handleLoadError(displayedSrc)}
           />
         </span>

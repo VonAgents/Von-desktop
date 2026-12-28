@@ -1,6 +1,9 @@
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
-import type { DeckMcpToolSummaryAction } from "@von/shared/deckMcpToolPresentation";
+import {
+  resolveConnectorToolAppNameForAction,
+  type DeckMcpToolSummaryAction,
+} from "@von/shared/deckMcpToolPresentation";
 
 export interface DeckToolSummaryCall {
   readonly input: unknown;
@@ -1835,6 +1838,61 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "connectors-list": {
+      const apps = formatConnectorAppList(action, selected, resolve);
+      label = apps
+        ? done
+          ? resolve(msg("Checked {apps}", { apps }))
+          : resolve(msg("Checking {apps}", { apps }))
+        : done
+          ? resolve(msg("Checked connected apps"))
+          : resolve(msg("Checking connected apps"));
+      break;
+    }
+    case "connectors-search": {
+      const apps = formatConnectorAppList(action, selected, resolve);
+      label = apps
+        ? done
+          ? resolve(msg("Searched {apps} actions", { apps }))
+          : resolve(msg("Searching {apps} actions", { apps }))
+        : done
+          ? resolve(msg("Searched app actions"))
+          : resolve(msg("Searching app actions"));
+      break;
+    }
+    case "connectors-execute": {
+      const apps = formatConnectorAppList(action, selected, resolve);
+      label = apps
+        ? done
+          ? resolve(msg("Used {apps}", { apps }))
+          : resolve(msg("Using {apps}", { apps }))
+        : done
+          ? resolve(msg("Used connected app"))
+          : resolve(msg("Using connected app"));
+      break;
+    }
   }
   return { label, failedCount };
+}
+
+function formatConnectorAppList(
+  action: "connectors-list" | "connectors-search" | "connectors-execute",
+  calls: ReadonlyArray<{ readonly input: Record<string, unknown> | undefined }>,
+  resolve: MFunctionType,
+): string | null {
+  const names = [
+    ...new Set(
+      calls
+        .map((call) => resolveConnectorToolAppNameForAction(action, call.input))
+        .filter((name): name is string => name !== null),
+    ),
+  ];
+  if (names.length === 0) return null;
+  if (names.length === 1) return names[0]!;
+  if (names.length === 2) {
+    return resolve(msg("{first} and {second}", { first: names[0]!, second: names[1]! }));
+  }
+  return resolve(
+    msg("{items}, and {last}", { items: names.slice(0, -1).join(", "), last: names.at(-1)! }),
+  );
 }

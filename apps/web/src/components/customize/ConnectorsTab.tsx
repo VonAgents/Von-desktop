@@ -1,38 +1,28 @@
 import type {
-  ConnectorCapability,
   ConnectorCatalogItem,
   ConnectorCategory,
   ConnectorPermissionMode,
   EnvironmentId,
+  SkillSummary,
 } from "@von/contracts";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
   CheckIcon,
   EllipsisIcon,
-  ExternalLinkIcon,
-  PlugIcon,
+  MessageSquareIcon,
   PlusIcon,
   RefreshCwIcon,
-  ShieldIcon,
+  Trash2Icon,
   UnplugIcon,
+  XIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
-import { ensureLocalApi } from "../../localApi";
 import { customizeAtoms, unwrapCommandResult } from "../../state/customize";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../ui/dialog";
 import {
   Menu,
   MenuItem,
@@ -43,203 +33,119 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { Spinner } from "../ui/spinner";
+import {
+  getCuratedSkills,
+  isCuratedSkillInstalled,
+  type CuratedSkillDefinition,
+} from "./builtinSkills";
+import {
+  CATEGORY_ORDER,
+  ConnectorLogo,
+  getCategoryLabel,
+  getPermissionLabel,
+  readableAccountLabel,
+  useConnectorActions,
+  type PluginCategoryFilter,
+  type PluginStatusFilter,
+  type PluginTypeFilter,
+} from "./connectorShared";
+import { SkillLogo } from "./SkillDetailPage";
 
-const CATEGORY_ORDER: ReadonlyArray<ConnectorCategory> = [
-  "email_meetings",
-  "chat",
-  "dev_infra",
-  "docs_pm",
-  "design_media",
-  "crm_marketing",
-  "support",
-  "finance_legal",
-  "hr_recruiting",
-  "research_web",
-  "other",
-];
+const DEFAULT_VISIBLE_PER_SECTION = 8;
 
-function getCategoryMeta(
-  gt: ReturnType<typeof useGT>,
-  category: ConnectorCategory,
-): { readonly label: string; readonly subtitle: string } {
-  switch (category) {
-    case "email_meetings":
-      return {
-        label: gt("Email, Calendar & Meetings"),
-        subtitle: gt("Inbox triage, scheduling, and meeting links across your calendar."),
-      };
-    case "chat":
-      return {
-        label: gt("Team Chat & Messaging"),
-        subtitle: gt("Send updates, search channels, and reply in threads."),
-      };
-    case "dev_infra":
-      return {
-        label: gt("Software Engineering & DevOps"),
-        subtitle: gt("Code repositories, issue tracking, monitoring, and cloud infrastructure."),
-      };
-    case "docs_pm":
-      return {
-        label: gt("Docs, Knowledge & PM"),
-        subtitle: gt("Wikis, spreadsheets, documents, and project boards."),
-      };
-    case "design_media":
-      return {
-        label: gt("Design, Product & Media"),
-        subtitle: gt("Design files, product analytics, and media workflows."),
-      };
-    case "crm_marketing":
-      return {
-        label: gt("Sales, CRM & Marketing"),
-        subtitle: gt("Contacts, pipelines, outbound campaigns, and social channels."),
-      };
-    case "support":
-      return {
-        label: gt("Customer Support"),
-        subtitle: gt("Helpdesk tickets, shared inboxes, and customer conversations."),
-      };
-    case "finance_legal":
-      return {
-        label: gt("Finance, E-Commerce & Legal"),
-        subtitle: gt("Billing, invoicing, storefronts, and e-signatures."),
-      };
-    case "hr_recruiting":
-      return {
-        label: gt("HR & Recruiting"),
-        subtitle: gt("Candidate pipelines, job postings, and employee directories."),
-      };
-    case "research_web":
-      return {
-        label: gt("Research, Web & Search"),
-        subtitle: gt("Web search, scraping, and deep research tools."),
-      };
-    case "other":
-      return {
-        label: gt("More Apps"),
-        subtitle: gt("Additional integrations connected via Composio."),
-      };
-  }
-}
-
-const DARK_MONOCHROME_SLUGS = new Set([
-  "tavily",
-  "attio",
-  "zendesk",
-  "github",
-  "vercel",
-  "twitter",
-  "x",
-  "notion",
-  "openai",
-  "anthropic",
-  "resend",
-  "cal",
-  "clerk",
-  "cursor",
-  "apple",
-  "nextjs",
-  "prisma",
-  "render",
-  "deno",
-  "bun",
-  "upstash",
-  "planetscale",
-  "framer",
-]);
-
-function ConnectorLogo({
-  connector,
-  sizeClass = "size-8",
-}: {
-  readonly connector: Pick<ConnectorCatalogItem, "name" | "logoUrl" | "composioToolkitSlug">;
-  readonly sizeClass?: string;
-}) {
-  const [failed, setFailed] = useState(false);
-
-  if (!connector.logoUrl || failed) {
-    return <PlugIcon className={`${sizeClass} shrink-0 text-muted-foreground`} />;
-  }
-
-  const isMonochromeDark = DARK_MONOCHROME_SLUGS.has(connector.composioToolkitSlug.toLowerCase());
-
-  return (
-    <img
-      alt={connector.name}
-      className={`${sizeClass} shrink-0 object-contain${isMonochromeDark ? " dark:invert" : ""}`}
-      loading="lazy"
-      src={connector.logoUrl}
-      onError={() => setFailed(true)}
-    />
-  );
-}
-
-function getPermissionLabel(gt: ReturnType<typeof useGT>, mode: ConnectorPermissionMode): string {
-  switch (mode) {
-    case "read_only":
-      return gt("Read-only");
-    case "ask_write":
-      return gt("Ask before writing");
-    case "full_auto":
-      return gt("Full Auto");
-  }
-}
+type CategoryEntry =
+  | { readonly kind: "connector"; readonly connector: ConnectorCatalogItem }
+  | { readonly kind: "skill"; readonly skill: CuratedSkillDefinition };
 
 function ConnectorRow({
   connector,
-  busy,
-  timedOut,
+  starting,
+  waiting,
+  authAvailable,
+  onOpen,
   onConnect,
+  onCancelWait,
   onSetPermission,
-  onViewCapabilities,
-  onReconnect,
   onDisconnect,
+  animateIn = false,
 }: {
   readonly connector: ConnectorCatalogItem;
-  readonly busy: boolean;
-  readonly timedOut: boolean;
+  readonly starting: boolean;
+  readonly waiting: boolean;
+  readonly authAvailable: boolean;
+  readonly onOpen: (connector: ConnectorCatalogItem) => void;
   readonly onConnect: (connector: ConnectorCatalogItem) => void;
+  readonly onCancelWait: (connectorId: string) => void;
   readonly onSetPermission: (connectorId: string, mode: ConnectorPermissionMode) => void;
-  readonly onViewCapabilities: (connector: ConnectorCatalogItem) => void;
-  readonly onReconnect: (connector: ConnectorCatalogItem) => void;
   readonly onDisconnect: (connectorId: string) => void;
+  readonly animateIn?: boolean;
 }) {
   const gt = useGT();
   const [menuOpen, setMenuOpen] = useState(false);
   const isConnected = connector.status === "connected";
-  const isPending = connector.status === "pending";
+  const isError = connector.status === "error";
+  const accountLabel = isConnected ? readableAccountLabel(connector.accountLabel) : null;
 
   return (
-    <div className="group flex items-center justify-between gap-3.5 rounded-lg px-2 py-2.5 transition-colors hover:bg-muted/35">
-      <div
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-3.5"
-        role="button"
-        tabIndex={0}
-        onClick={() => onViewCapabilities(connector)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            onViewCapabilities(connector);
-          }
-        }}
+    <div
+      className={`plugin-row flex items-center justify-between gap-3 rounded-lg px-2.5 py-2.5${
+        animateIn ? " plugin-item-in" : ""
+      }`}
+    >
+      <button
+        className="plugin-row-trigger flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        type="button"
+        onClick={() => onOpen(connector)}
       >
-        <ConnectorLogo connector={connector} sizeClass="size-8" />
+        <ConnectorLogo connector={connector} sizeClass="size-8" fallbackIconClass="size-4" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <span className="truncate font-medium text-foreground text-sm">{connector.name}</span>
             {isConnected ? (
               <span
                 aria-label={gt("Connected")}
-                className="inline-block size-2 shrink-0 rounded-full bg-success"
+                className="inline-block size-1.5 shrink-0 rounded-full bg-success"
+              />
+            ) : isError ? (
+              <span
+                aria-label={gt("Needs reconnect")}
+                className="inline-block size-1.5 shrink-0 rounded-full bg-destructive"
               />
             ) : null}
           </div>
-          <p className="truncate text-muted-foreground text-xs">
-            {connector.description || gt("Connect {name} via Composio.", { name: connector.name })}
+          <p className="truncate text-muted-foreground text-xs leading-snug">
+            {accountLabel
+              ? accountLabel
+              : isError
+                ? gt("Connection needs attention")
+                : connector.description || gt("Connect {name}", { name: connector.name })}
           </p>
         </div>
-      </div>
+      </button>
 
-      {isConnected ? (
+      {waiting ? (
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            aria-label={gt("Reopen sign-in for {name}", { name: connector.name })}
+            size="xs"
+            variant="outline"
+            onClick={() => void onConnect(connector)}
+          >
+            <Spinner className="size-3" />
+            <span>
+              <T>Waiting</T>
+            </span>
+          </Button>
+          <Button
+            aria-label={gt("Cancel waiting for {name}", { name: connector.name })}
+            size="icon-xs"
+            variant="ghost"
+            onClick={() => onCancelWait(connector.id)}
+          >
+            <XIcon className="size-3.5" />
+          </Button>
+        </div>
+      ) : isConnected ? (
         <Menu open={menuOpen} onOpenChange={setMenuOpen}>
           <MenuTrigger
             render={
@@ -254,7 +160,7 @@ function ConnectorRow({
           </MenuTrigger>
           <MenuPopup align="end">
             <div className="px-2 py-1 text-2xs font-medium text-muted-foreground">
-              <T>Agent permissions</T>
+              <T>Permissions</T>
             </div>
             <MenuRadioGroup
               value={connector.permissionMode}
@@ -278,18 +184,7 @@ function ConnectorRow({
             <MenuItem
               onClick={() => {
                 setMenuOpen(false);
-                requestAnimationFrame(() => onViewCapabilities(connector));
-              }}
-            >
-              <ShieldIcon className="size-3.5" />
-              <span>
-                <T>View capabilities</T>
-              </span>
-            </MenuItem>
-            <MenuItem
-              onClick={() => {
-                setMenuOpen(false);
-                void onReconnect(connector);
+                void onConnect(connector);
               }}
             >
               <RefreshCwIcon className="size-3.5" />
@@ -312,237 +207,286 @@ function ConnectorRow({
           </MenuPopup>
         </Menu>
       ) : (
-        <Button
-          aria-label={
-            timedOut
-              ? gt("Retry connecting {name}", { name: connector.name })
-              : gt("Connect {name}", { name: connector.name })
-          }
-          disabled={busy || (isPending && !timedOut)}
-          size="icon-sm"
-          variant="ghost"
-          onClick={() => void onConnect(connector)}
-        >
-          {busy ? (
-            <Spinner className="size-4" />
-          ) : timedOut ? (
-            <RefreshCwIcon className="size-4" />
-          ) : (
-            <PlusIcon className="size-4" />
-          )}
-        </Button>
+        <span className="connector-plus-wrap inline-flex shrink-0">
+          <Button
+            aria-label={
+              isError
+                ? gt("Reconnect {name}", { name: connector.name })
+                : gt("Connect {name}", { name: connector.name })
+            }
+            disabled={starting || !authAvailable}
+            size="icon-sm"
+            variant="ghost"
+            onClick={() => void onConnect(connector)}
+          >
+            {starting ? (
+              <Spinner className="size-3.5" />
+            ) : isError ? (
+              <RefreshCwIcon className="size-3.5" />
+            ) : (
+              <PlusIcon className="size-4" />
+            )}
+          </Button>
+        </span>
       )}
     </div>
   );
 }
 
-const DEFAULT_VISIBLE_PER_SECTION = 6;
-const MAX_SEARCH_VISIBLE_PER_SECTION = 40;
-const FEATURED_IDS = ["gmail", "notion", "linear", "slack", "figma", "stripe"] as const;
-const TILE_ROTATIONS = [
-  "-rotate-6 translate-y-1",
-  "rotate-3 -translate-y-2",
-  "-rotate-3 translate-y-2",
-  "rotate-6 -translate-y-1",
-  "-rotate-6 translate-y-1",
-  "rotate-3 translate-y-2",
-] as const;
+function SkillRow({
+  skill,
+  installed,
+  busy,
+  onOpen,
+  onInstall,
+  onRemove,
+  onTry,
+  animateIn = false,
+}: {
+  readonly skill: CuratedSkillDefinition;
+  readonly installed: boolean;
+  readonly busy: boolean;
+  readonly onOpen: (skillId: string) => void;
+  readonly onInstall: (skill: CuratedSkillDefinition) => void;
+  readonly onRemove: (skill: CuratedSkillDefinition) => void;
+  readonly onTry: (skill: CuratedSkillDefinition) => void;
+  readonly animateIn?: boolean;
+}) {
+  const gt = useGT();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  return (
+    <div
+      className={`plugin-row flex items-center justify-between gap-3 rounded-lg px-2.5 py-2.5${
+        animateIn ? " plugin-item-in" : ""
+      }`}
+    >
+      <button
+        className="plugin-row-trigger flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        type="button"
+        onClick={() => onOpen(skill.id)}
+      >
+        <SkillLogo skill={skill} sizeClass="size-8" />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="truncate font-medium text-foreground text-sm">{skill.name}</span>
+            {installed ? (
+              <span
+                aria-label={gt("Installed")}
+                className="inline-block size-1.5 shrink-0 rounded-full bg-success"
+              />
+            ) : null}
+          </div>
+          <p className="truncate text-muted-foreground text-xs leading-snug">{skill.description}</p>
+        </div>
+      </button>
+
+      {installed ? (
+        <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+          <MenuTrigger
+            render={
+              <Button
+                aria-label={gt("Manage {name}", { name: skill.name })}
+                size="icon-sm"
+                variant="ghost"
+              />
+            }
+          >
+            <EllipsisIcon className="size-4" />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuItem
+              onClick={() => {
+                setMenuOpen(false);
+                onTry(skill);
+              }}
+            >
+              <MessageSquareIcon className="size-3.5" />
+              <span>
+                <T>Try in chat</T>
+              </span>
+            </MenuItem>
+            <MenuSeparator />
+            <MenuItem
+              variant="destructive"
+              onClick={() => {
+                setMenuOpen(false);
+                onRemove(skill);
+              }}
+            >
+              <Trash2Icon className="size-3.5" />
+              <span>
+                <T>Remove</T>
+              </span>
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+      ) : (
+        <span className="connector-plus-wrap inline-flex shrink-0">
+          <Button
+            aria-label={gt("Add {name}", { name: skill.name })}
+            disabled={busy}
+            size="icon-sm"
+            variant="ghost"
+            onClick={() => onInstall(skill)}
+          >
+            {busy ? <Spinner className="size-3.5" /> : <PlusIcon className="size-4" />}
+          </Button>
+        </span>
+      )}
+    </div>
+  );
+}
 
 export function ConnectorsTab({
   environmentId,
   searchQuery,
+  typeFilter = "all",
+  statusFilter = "all",
+  categoryFilter = "all",
+  onSelectConnector,
+  onSelectSkill,
 }: {
   readonly environmentId: EnvironmentId;
   readonly searchQuery: string;
+  readonly typeFilter?: PluginTypeFilter;
+  readonly statusFilter?: PluginStatusFilter;
+  readonly categoryFilter?: PluginCategoryFilter;
+  readonly onSelectConnector: (connector: ConnectorCatalogItem) => void;
+  readonly onSelectSkill: (skillId: string) => void;
 }) {
   const gt = useGT();
+  const navigate = useNavigate();
   const query = useEnvironmentQuery(customizeAtoms.connectorsList({ environmentId, input: {} }));
-  const connectCmd = useAtomCommand(customizeAtoms.connectConnector, {
-    label: "connect app",
-  });
-  const pollCmd = useAtomCommand(customizeAtoms.pollConnector, { label: "poll connector" });
-  const setPermissionCmd = useAtomCommand(customizeAtoms.setPermission, {
-    label: "set connector permission",
-  });
-  const disconnectCmd = useAtomCommand(customizeAtoms.disconnectConnector, {
-    label: "disconnect connector",
-  });
-  const capabilitiesCmd = useAtomCommand(customizeAtoms.capabilities, {
-    label: "load connector capabilities",
-  });
+  const skillsQuery = useEnvironmentQuery(customizeAtoms.skillsList({ environmentId, input: {} }));
+  const importSkillCmd = useAtomCommand(customizeAtoms.importSkill, { label: "install skill" });
+  const deleteSkillCmd = useAtomCommand(customizeAtoms.deleteSkill, { label: "remove skill" });
+
+  const {
+    errorMessage,
+    clearError,
+    startingIds,
+    waitingIds,
+    stopWaiting,
+    handleConnect,
+    handleSetPermission,
+    handleDisconnect,
+  } = useConnectorActions(environmentId);
 
   const [expandedCategories, setExpandedCategories] = useState<ReadonlySet<ConnectorCategory>>(
-    new Set(),
+    () => new Set(),
   );
-  const [featuredId, setFeaturedId] = useState<string>(FEATURED_IDS[0]);
-  const [panelFadingOut, setPanelFadingOut] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
-  // Connectors whose OAuth polling has expired without reaching "connected"/"error".
-  // Keeps the UI recoverable instead of leaving a permanently pending/disabled row.
-  const [timedOutIds, setTimedOutIds] = useState<ReadonlySet<string>>(new Set());
-
-  const [capabilitiesTarget, setCapabilitiesTarget] = useState<ConnectorCatalogItem | null>(null);
-  const [capabilitiesList, setCapabilitiesList] = useState<ReadonlyArray<ConnectorCapability>>([]);
-  const [capabilitiesLoading, setCapabilitiesLoading] = useState(false);
-  const [capabilitiesError, setCapabilitiesError] = useState<string | null>(null);
-
-  const pollTimersRef = useRef<Map<string, ReturnType<typeof setInterval>>>(new Map());
-  const featuredTransitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // oxlint-disable-next-line deckcode/no-unreasoned-state-sync -- Clears active OAuth polling intervals and featured transition timer on unmount.
-  useEffect(() => {
-    const timers = pollTimersRef.current;
-    return () => {
-      for (const timer of timers.values()) clearInterval(timer);
-      timers.clear();
-      if (featuredTransitionTimerRef.current) {
-        clearTimeout(featuredTransitionTimerRef.current);
-      }
-    };
-  }, []);
+  const [busySkillIds, setBusySkillIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [skillError, setSkillError] = useState<string | null>(null);
 
   const connectors = query.data?.connectors ?? [];
-
+  const installedSkills: ReadonlyArray<SkillSummary> = skillsQuery.data?.skills ?? [];
+  const authAvailable = query.data?.hasApiKey ?? true;
   const needle = searchQuery.trim().toLowerCase();
-  const filteredConnectors = connectors.filter((item) => {
-    if (!needle) return true;
-    return (
-      item.name.toLowerCase().includes(needle) ||
-      item.description.toLowerCase().includes(needle) ||
-      item.composioToolkitSlug.toLowerCase().includes(needle)
-    );
-  });
 
-  const groupedSections = CATEGORY_ORDER.map((cat) => ({
-    category: cat,
-    items: filteredConnectors.filter((item) => item.category === cat),
-  })).filter((section) => section.items.length > 0);
+  const curatedSkills = getCuratedSkills();
 
-  const featuredApps = FEATURED_IDS.map((id) => connectors.find((c) => c.id === id)).filter(
-    (item): item is ConnectorCatalogItem => item !== undefined,
-  );
-  const activeFeatured =
-    featuredApps.find((item) => item.id === featuredId) ?? featuredApps[0] ?? null;
-
-  const startPolling = (connectorId: string) => {
-    const existing = pollTimersRef.current.get(connectorId);
-    if (existing) clearInterval(existing);
-
-    let attempts = 0;
-    const timer = setInterval(() => {
-      attempts += 1;
-      void pollCmd({ environmentId, input: { connectorId } }).then((raw) => {
-        const res = unwrapCommandResult(raw);
-        if (!res.ok) {
-          if (attempts >= 40) {
-            clearInterval(timer);
-            pollTimersRef.current.delete(connectorId);
-            setTimedOutIds((prev) => new Set(prev).add(connectorId));
-          }
-          return;
-        }
-        if (res.value.status === "connected" || res.value.status === "error") {
-          clearInterval(timer);
-          pollTimersRef.current.delete(connectorId);
-        } else if (attempts >= 40) {
-          clearInterval(timer);
-          pollTimersRef.current.delete(connectorId);
-          setTimedOutIds((prev) => new Set(prev).add(connectorId));
-          setErrorMessage(
-            gt("Connection timed out while waiting for {name} to finish signing in.", {
-              name: connectors.find((c) => c.id === connectorId)?.name ?? connectorId,
-            }),
+  const filteredConnectors =
+    typeFilter === "skills"
+      ? []
+      : connectors.filter((item) => {
+          if (categoryFilter !== "all" && item.category !== categoryFilter) return false;
+          if (!needle) return true;
+          return (
+            item.name.toLowerCase().includes(needle) ||
+            item.description.toLowerCase().includes(needle) ||
+            item.composioToolkitSlug.toLowerCase().includes(needle)
           );
-        }
-      });
-    }, 2500);
-    pollTimersRef.current.set(connectorId, timer);
-  };
+        });
 
-  const handleConnect = async (connector: ConnectorCatalogItem) => {
-    setErrorMessage(null);
-    setTimedOutIds((prev) => {
-      const next = new Set(prev);
-      next.delete(connector.id);
-      return next;
-    });
-    setBusyIds((prev) => new Set(prev).add(connector.id));
+  const filteredSkills =
+    typeFilter === "apps"
+      ? []
+      : curatedSkills.filter((skill) => {
+          if (categoryFilter !== "all" && skill.category !== categoryFilter) return false;
+          if (!needle) return true;
+          return (
+            skill.name.toLowerCase().includes(needle) ||
+            skill.skillSlug.toLowerCase().includes(needle) ||
+            skill.author.toLowerCase().includes(needle) ||
+            skill.description.toLowerCase().includes(needle)
+          );
+        });
+
+  const connectedItems =
+    statusFilter === "not_connected"
+      ? []
+      : filteredConnectors.filter((item) => item.status === "connected");
+  const availableConnectors =
+    statusFilter === "connected"
+      ? []
+      : filteredConnectors.filter((item) => item.status !== "connected");
+
+  const installedCuratedSkills =
+    statusFilter === "not_connected"
+      ? []
+      : filteredSkills.filter((skill) => isCuratedSkillInstalled(skill, installedSkills));
+  const availableSkills =
+    statusFilter === "connected"
+      ? []
+      : filteredSkills.filter((skill) => !isCuratedSkillInstalled(skill, installedSkills));
+
+  const hasActiveFilters =
+    typeFilter !== "all" || statusFilter !== "all" || categoryFilter !== "all";
+
+  const groupedSections = CATEGORY_ORDER.map((cat) => {
+    const entries: Array<CategoryEntry> = [
+      ...availableSkills
+        .filter((skill) => skill.category === cat)
+        .map((skill): CategoryEntry => ({ kind: "skill", skill })),
+      ...availableConnectors
+        .filter((connector) => connector.category === cat)
+        .map((connector): CategoryEntry => ({ kind: "connector", connector })),
+    ];
+    return { category: cat, items: entries };
+  }).filter((section) => section.items.length > 0);
+
+  const handleInstallSkill = async (skill: CuratedSkillDefinition) => {
+    setSkillError(null);
+    setBusySkillIds((prev) => new Set(prev).add(skill.id));
     const res = unwrapCommandResult(
-      await connectCmd({
+      await importSkillCmd({
         environmentId,
-        input: {
-          connectorId: connector.id,
-          composioToolkitSlug: connector.composioToolkitSlug,
-          name: connector.name,
-          description: connector.description,
-          ...(connector.logoUrl ? { logoUrl: connector.logoUrl } : {}),
-        },
+        input: { url: skill.sourceUrl, scope: "global", confirm: true },
       }),
     );
-    setBusyIds((prev) => {
+    setBusySkillIds((prev) => {
       const next = new Set(prev);
-      next.delete(connector.id);
+      next.delete(skill.id);
       return next;
     });
-    if (!res.ok) {
-      setErrorMessage(res.message);
-      return;
-    }
-    if (res.value.redirectUrl) {
-      try {
-        await ensureLocalApi().shell.openExternal(res.value.redirectUrl);
-        startPolling(connector.id);
-      } catch (error) {
-        setErrorMessage(error instanceof Error ? error.message : String(error));
-      }
-    }
+    if (!res.ok) setSkillError(res.message);
   };
 
-  const handleSetPermission = async (
-    connectorId: string,
-    permissionMode: ConnectorPermissionMode,
-  ) => {
-    setErrorMessage(null);
-    const res = unwrapCommandResult(
-      await setPermissionCmd({ environmentId, input: { connectorId, permissionMode } }),
+  const handleRemoveSkill = async (skill: CuratedSkillDefinition) => {
+    const record = installedSkills.find(
+      (item) =>
+        (item.sourceUrl && item.sourceUrl.toLowerCase() === skill.sourceUrl.toLowerCase()) ||
+        item.name.trim().toLowerCase() === skill.skillSlug.toLowerCase(),
     );
-    if (!res.ok) setErrorMessage(res.message);
-  };
-
-  const handleDisconnect = async (connectorId: string) => {
-    setErrorMessage(null);
-    const res = unwrapCommandResult(await disconnectCmd({ environmentId, input: { connectorId } }));
-    if (!res.ok) setErrorMessage(res.message);
-  };
-
-  const handleViewCapabilities = async (connector: ConnectorCatalogItem) => {
-    setCapabilitiesTarget(connector);
-    setCapabilitiesList([]);
-    setCapabilitiesError(null);
-    setCapabilitiesLoading(true);
+    if (!record) return;
+    setSkillError(null);
+    setBusySkillIds((prev) => new Set(prev).add(skill.id));
     const res = unwrapCommandResult(
-      await capabilitiesCmd({ environmentId, input: { connectorId: connector.id } }),
+      await deleteSkillCmd({ environmentId, input: { skillId: record.id } }),
     );
-    setCapabilitiesLoading(false);
-    if (!res.ok) {
-      setCapabilitiesError(res.message);
-      return;
-    }
-    setCapabilitiesList(res.value.capabilities);
+    setBusySkillIds((prev) => {
+      const next = new Set(prev);
+      next.delete(skill.id);
+      return next;
+    });
+    if (!res.ok) setSkillError(res.message);
   };
 
-  const switchFeaturedTo = (nextId: string) => {
-    if (nextId === featuredId) return;
-    if (featuredTransitionTimerRef.current) {
-      clearTimeout(featuredTransitionTimerRef.current);
-    }
-    setPanelFadingOut(true);
-    featuredTransitionTimerRef.current = setTimeout(() => {
-      setFeaturedId(nextId);
-      setPanelFadingOut(false);
-      featuredTransitionTimerRef.current = null;
-    }, 180);
+  const handleTrySkill = (skill: CuratedSkillDefinition) => {
+    void navigate({
+      href: `/new?prompt=${encodeURIComponent(skill.prompts[0])}`,
+    });
   };
 
   const toggleExpandCategory = (cat: ConnectorCategory) => {
@@ -554,210 +498,155 @@ export function ConnectorsTab({
     });
   };
 
+  const activeError = errorMessage ?? skillError;
+  const hasConnectedOrInstalled = connectedItems.length > 0 || installedCuratedSkills.length > 0;
+  const filterKey = `${typeFilter}:${statusFilter}:${categoryFilter}`;
+
   return (
-    <div className="flex flex-col gap-6">
-      {errorMessage ? (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive text-xs">
-          {errorMessage}
+    <div className="flex flex-col gap-5">
+      {!query.isPending && !authAvailable ? (
+        <div className="rounded-lg border border-border bg-muted/35 px-3.5 py-2.5 text-muted-foreground text-xs">
+          <T>Sign in to your Von account to connect apps.</T>
         </div>
       ) : null}
 
-      {needle.length === 0 && activeFeatured ? (
-        <div className="grid grid-cols-1 overflow-hidden rounded-2xl border border-border/80 bg-card/60 md:h-52 md:grid-cols-12">
-          <div className="customize-hero-backdrop relative flex min-h-48 items-center justify-center overflow-hidden p-6 md:col-span-6 md:h-full">
-            <div className="grid grid-cols-3 gap-4">
-              {featuredApps.map((app, index) => {
-                const isActive = app.id === activeFeatured.id;
-                const tiltClass = TILE_ROTATIONS[index % TILE_ROTATIONS.length];
-                return (
-                  <div
-                    key={app.id}
-                    className="customize-tile-float"
-                    style={{ animationDelay: `${index * 0.45}s` }}
-                  >
-                    <button
-                      aria-label={app.name}
-                      className={`relative flex size-14 items-center justify-center rounded-2xl border bg-background p-3 shadow-md transition-transform duration-200 ease-out hover:scale-105 ${tiltClass} ${
-                        isActive
-                          ? "scale-105 border-transparent"
-                          : "border-border/60 opacity-80 hover:opacity-100"
-                      }`}
-                      type="button"
-                      onClick={() => switchFeaturedTo(app.id)}
-                    >
-                      {isActive ? (
-                        <svg
-                          aria-hidden="true"
-                          className="pointer-events-none absolute -inset-0.5 size-[calc(100%+4px)] text-primary"
-                          viewBox="0 0 60 60"
-                        >
-                          <rect
-                            key={activeFeatured.id}
-                            className="customize-orbit-rect"
-                            fill="none"
-                            height="56"
-                            pathLength={100}
-                            rx="16"
-                            stroke="currentColor"
-                            strokeLinecap="round"
-                            strokeWidth="2.5"
-                            width="56"
-                            x="2"
-                            y="2"
-                            onAnimationEnd={() => {
-                              const currentIdx = featuredApps.findIndex(
-                                (item) => item.id === activeFeatured.id,
-                              );
-                              const nextApp = featuredApps[(currentIdx + 1) % featuredApps.length];
-                              if (nextApp) switchFeaturedTo(nextApp.id);
-                            }}
-                          />
-                        </svg>
-                      ) : null}
-                      <ConnectorLogo connector={app} sizeClass="size-8" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div
-            className={`customize-panel-fade flex flex-col justify-center gap-3 p-6 md:col-span-6 md:h-full ${
-              panelFadingOut ? "translate-y-2 opacity-0" : "translate-y-0 opacity-100"
-            }`}
+      {activeError ? (
+        <div className="plugin-reset-in flex items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive text-xs">
+          <span>{activeError}</span>
+          <Button
+            aria-label={gt("Dismiss error")}
+            size="icon-xs"
+            variant="ghost"
+            onClick={() => {
+              clearError();
+              setSkillError(null);
+            }}
           >
-            <div className="text-xs font-medium text-muted-foreground">
-              <T>Featured</T>
-            </div>
-            <div className="truncate text-xl font-semibold tracking-tight text-foreground">
-              {activeFeatured.name}
-            </div>
-            <p className="line-clamp-2 min-h-[2.85rem] text-sm leading-relaxed text-muted-foreground">
-              {activeFeatured.description}
-            </p>
-            <div className="mt-1 flex items-center gap-2">
-              {activeFeatured.status === "connected" ? (
-                <Badge size="sm" variant="secondary">
-                  <T>Connected</T>
-                </Badge>
-              ) : (
-                <Button
-                  disabled={
-                    busyIds.has(activeFeatured.id) ||
-                    (activeFeatured.status === "pending" && !timedOutIds.has(activeFeatured.id))
-                  }
-                  size="sm"
-                  onClick={() => handleConnect(activeFeatured)}
-                >
-                  {busyIds.has(activeFeatured.id) || activeFeatured.status === "pending" ? (
-                    <>
-                      {timedOutIds.has(activeFeatured.id) ? (
-                        <>
-                          <RefreshCwIcon className="size-3.5" />
-                          <span>
-                            <T>Retry</T>
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <Spinner className="size-3.5" />
-                          <span>
-                            <T>Connecting</T>
-                          </span>
-                        </>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <PlusIcon className="size-3.5" />
-                      <span>
-                        <T>Connect</T>
-                      </span>
-                    </>
-                  )}
-                </Button>
-              )}
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => handleViewCapabilities(activeFeatured)}
-              >
-                <T>Details</T>
-              </Button>
-            </div>
-          </div>
+            <XIcon className="size-3.5" />
+          </Button>
         </div>
       ) : null}
 
       {query.isPending && connectors.length === 0 ? (
-        <div className="flex items-center justify-center py-16 text-muted-foreground text-sm">
+        <div className="plugin-filter-dissolve flex items-center justify-center py-14 text-muted-foreground text-sm">
           <Spinner className="mr-2 size-4" />
           <span>
-            <T>Loading connectors...</T>
+            <T>Loading plugins...</T>
           </span>
         </div>
-      ) : groupedSections.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border py-12 text-center text-muted-foreground text-sm">
-          <T>No connectors match your filter.</T>
+      ) : !hasConnectedOrInstalled && groupedSections.length === 0 ? (
+        <div
+          key={`${filterKey}:empty`}
+          className="plugin-filter-dissolve rounded-xl border border-dashed border-border py-12 text-center text-muted-foreground text-sm"
+        >
+          {hasActiveFilters ? (
+            <T>No plugins match your filters.</T>
+          ) : (
+            <T>No plugins match your search.</T>
+          )}
         </div>
       ) : (
-        <div className="flex flex-col gap-8">
+        <div key={filterKey} className="plugin-filter-dissolve flex flex-col gap-6">
+          {hasConnectedOrInstalled ? (
+            <section className="flex flex-col gap-1.5">
+              <h2 className="px-2.5 font-medium text-2xs text-muted-foreground/80 uppercase tracking-wide">
+                <T>Connected</T>
+              </h2>
+              <div className="grid grid-cols-1 gap-x-6 gap-y-0.5 md:grid-cols-2">
+                {connectedItems.map((connector) => (
+                  <ConnectorRow
+                    key={connector.id}
+                    authAvailable={authAvailable}
+                    connector={connector}
+                    starting={startingIds.has(connector.id)}
+                    waiting={waitingIds.has(connector.id)}
+                    onCancelWait={stopWaiting}
+                    onConnect={handleConnect}
+                    onDisconnect={handleDisconnect}
+                    onOpen={onSelectConnector}
+                    onSetPermission={handleSetPermission}
+                  />
+                ))}
+                {installedCuratedSkills.map((skill) => (
+                  <SkillRow
+                    key={`skill:${skill.id}`}
+                    busy={busySkillIds.has(skill.id)}
+                    installed
+                    skill={skill}
+                    onInstall={(s) => void handleInstallSkill(s)}
+                    onOpen={onSelectSkill}
+                    onRemove={(s) => void handleRemoveSkill(s)}
+                    onTry={handleTrySkill}
+                  />
+                ))}
+              </div>
+            </section>
+          ) : null}
+
           {groupedSections.map((section) => {
-            const meta = getCategoryMeta(gt, section.category);
-            const isSearching = needle.length > 0;
-            const isExpanded = expandedCategories.has(section.category);
+            const isExpanded =
+              Boolean(needle) ||
+              categoryFilter !== "all" ||
+              expandedCategories.has(section.category);
             const visibleItems = isExpanded
               ? section.items
-              : section.items.slice(
-                  0,
-                  isSearching ? MAX_SEARCH_VISIBLE_PER_SECTION : DEFAULT_VISIBLE_PER_SECTION,
-                );
+              : section.items.slice(0, DEFAULT_VISIBLE_PER_SECTION);
             const remainingCount = section.items.length - visibleItems.length;
 
             return (
-              <section key={section.category} className="flex flex-col gap-3">
-                <div className="flex items-baseline gap-2">
-                  <h2 className="font-semibold text-base tracking-tight text-foreground">
-                    {meta.label}
-                  </h2>
-                  <span className="text-xs text-muted-foreground">({section.items.length})</span>
+              <section key={section.category} className="flex flex-col gap-1.5">
+                <h2 className="px-2.5 font-medium text-2xs text-muted-foreground/80 uppercase tracking-wide">
+                  {getCategoryLabel(gt, section.category)}
+                </h2>
+                <div className="grid grid-cols-1 gap-x-6 gap-y-0.5 md:grid-cols-2">
+                  {visibleItems.map((item, idx) => {
+                    const animateIn =
+                      !needle &&
+                      categoryFilter === "all" &&
+                      expandedCategories.has(section.category) &&
+                      idx >= DEFAULT_VISIBLE_PER_SECTION;
+                    return item.kind === "connector" ? (
+                      <ConnectorRow
+                        key={item.connector.id}
+                        animateIn={animateIn}
+                        authAvailable={authAvailable}
+                        connector={item.connector}
+                        starting={startingIds.has(item.connector.id)}
+                        waiting={waitingIds.has(item.connector.id)}
+                        onCancelWait={stopWaiting}
+                        onConnect={handleConnect}
+                        onDisconnect={handleDisconnect}
+                        onOpen={onSelectConnector}
+                        onSetPermission={handleSetPermission}
+                      />
+                    ) : (
+                      <SkillRow
+                        key={`skill:${item.skill.id}`}
+                        animateIn={animateIn}
+                        busy={busySkillIds.has(item.skill.id)}
+                        installed={false}
+                        skill={item.skill}
+                        onInstall={(s) => void handleInstallSkill(s)}
+                        onOpen={onSelectSkill}
+                        onRemove={(s) => void handleRemoveSkill(s)}
+                        onTry={handleTrySkill}
+                      />
+                    );
+                  })}
                 </div>
-
-                <div className="grid grid-cols-1 gap-x-10 gap-y-2 md:grid-cols-2">
-                  {visibleItems.map((connector) => (
-                    <ConnectorRow
-                      key={connector.id}
-                      busy={busyIds.has(connector.id)}
-                      timedOut={timedOutIds.has(connector.id) && connector.status === "pending"}
-                      connector={connector}
-                      onConnect={handleConnect}
-                      onDisconnect={handleDisconnect}
-                      onReconnect={handleConnect}
-                      onSetPermission={handleSetPermission}
-                      onViewCapabilities={handleViewCapabilities}
-                    />
-                  ))}
-                </div>
-
-                {!isSearching && section.items.length > DEFAULT_VISIBLE_PER_SECTION ? (
-                  <div>
-                    <Button
-                      size="xs"
-                      variant="ghost"
+                {!needle &&
+                categoryFilter === "all" &&
+                section.items.length > DEFAULT_VISIBLE_PER_SECTION ? (
+                  <div className="px-2.5">
+                    <button
+                      className="plugin-control cursor-pointer rounded-md px-1 py-0.5 text-muted-foreground text-xs hover:text-foreground"
+                      type="button"
                       onClick={() => toggleExpandCategory(section.category)}
                     >
-                      {remainingCount > 0 ? (
-                        <>
-                          <PlusIcon className="size-3.5" />
-                          <span>{gt("See {count} more", { count: remainingCount })}</span>
-                        </>
-                      ) : (
-                        <span>
-                          <T>Show less</T>
-                        </span>
-                      )}
-                    </Button>
+                      {remainingCount > 0
+                        ? gt("Show {count} more", { count: remainingCount })
+                        : gt("Show less")}
+                    </button>
                   </div>
                 ) : null}
               </section>
@@ -765,135 +654,6 @@ export function ConnectorsTab({
           })}
         </div>
       )}
-
-      <Dialog
-        open={capabilitiesTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) setCapabilitiesTarget(null);
-        }}
-      >
-        <DialogPopup className="max-w-lg">
-          <DialogHeader>
-            <div className="flex items-start gap-3.5">
-              {capabilitiesTarget ? (
-                <ConnectorLogo connector={capabilitiesTarget} sizeClass="size-10" />
-              ) : null}
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <DialogTitle>{capabilitiesTarget?.name}</DialogTitle>
-                  {capabilitiesTarget?.status === "connected" ? (
-                    <Badge size="sm" variant="secondary">
-                      <T>Connected</T>
-                    </Badge>
-                  ) : null}
-                </div>
-                {capabilitiesTarget?.appUrl ? (
-                  <button
-                    className="mt-0.5 inline-flex items-center gap-1 rounded-sm text-xs text-primary outline-none hover:underline focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
-                    type="button"
-                    onClick={() => {
-                      const url = capabilitiesTarget.appUrl;
-                      if (url) void ensureLocalApi().shell.openExternal(url);
-                    }}
-                  >
-                    <span>
-                      {capabilitiesTarget.appUrl
-                        .replace(/^https?:\/\/(www\.)?/, "")
-                        .replace(/\/$/, "")}
-                    </span>
-                    <ExternalLinkIcon className="size-3" />
-                  </button>
-                ) : null}
-              </div>
-            </div>
-            <DialogDescription className="mt-2">
-              {capabilitiesTarget?.description ||
-                gt("Connect {name} so your agent can read and act on your behalf.", {
-                  name: capabilitiesTarget?.name ?? "",
-                })}
-            </DialogDescription>
-          </DialogHeader>
-
-          <DialogPanel className="max-h-96 overflow-y-auto">
-            <div className="flex flex-col gap-4">
-              {capabilitiesTarget && capabilitiesTarget.popularActions.length > 0 ? (
-                <div>
-                  <div className="mb-1.5 text-xs font-medium text-foreground">
-                    <T>What you & your agent can do</T>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {capabilitiesTarget.popularActions.map((action) => (
-                      <Badge key={action} size="sm" variant="outline">
-                        {action}
-                      </Badge>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-
-              <div>
-                <div className="mb-1.5 text-xs font-medium text-foreground">
-                  <T>Available agent actions</T>
-                </div>
-                {capabilitiesLoading ? (
-                  <div className="flex items-center justify-center py-8 text-muted-foreground text-sm">
-                    <Spinner className="mr-2 size-4" />
-                    <span>
-                      <T>Loading actions...</T>
-                    </span>
-                  </div>
-                ) : capabilitiesError ? (
-                  <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive text-xs">
-                    {capabilitiesError}
-                  </div>
-                ) : capabilitiesList.length === 0 ? (
-                  <div className="py-6 text-center text-muted-foreground text-sm">
-                    <T>No actions returned.</T>
-                  </div>
-                ) : (
-                  <div className="flex flex-col divide-y divide-border/60">
-                    {capabilitiesList.map((cap) => (
-                      <div key={cap.slug} className="py-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-medium text-xs">{cap.name}</span>
-                          <Badge size="sm" variant={cap.isWrite ? "outline" : "secondary"}>
-                            {cap.isWrite ? <T>Write</T> : <T>Read</T>}
-                          </Badge>
-                        </div>
-                        {cap.description ? (
-                          <p className="mt-1 text-muted-foreground text-xs">{cap.description}</p>
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </DialogPanel>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setCapabilitiesTarget(null)}>
-              <T>Close</T>
-            </Button>
-            {capabilitiesTarget && capabilitiesTarget.status !== "connected" ? (
-              <Button
-                disabled={
-                  busyIds.has(capabilitiesTarget.id) || capabilitiesTarget.status === "pending"
-                }
-                onClick={() => {
-                  const target = capabilitiesTarget;
-                  setCapabilitiesTarget(null);
-                  void handleConnect(target);
-                }}
-              >
-                <PlusIcon className="size-3.5" />
-                <span>
-                  <T>Connect</T>
-                </span>
-              </Button>
-            ) : null}
-          </DialogFooter>
-        </DialogPopup>
-      </Dialog>
     </div>
   );
 }

@@ -21,6 +21,7 @@ import { CustomSnoozeDialogHost } from "../components/dialogs/CustomSnoozeDialog
 import { GuestShareDialogHost } from "../components/chat/media/GuestShareControls";
 import { UseInAnotherAppDialogHost } from "../components/mcp/UseInAnotherAppDialog";
 import { AddProjectToMachineDialogHost } from "../components/dialogs/AddProjectToMachineDialog";
+import { CreateProjectDialogHost } from "../components/dialogs/CreateProjectDialog";
 import { ConfirmDialogHost } from "../components/dialogs/ConfirmDialogHost";
 import { WorktreeLayoutApprovalDialogHost } from "../components/branch/WorktreeLayoutApprovalDialogHost";
 import { DevReplayHost } from "../components/system/DevReplayHost";
@@ -214,6 +215,7 @@ function RootRouteBranch() {
       <GuestShareDialogHost />
       <ProjectCloneToastCoordinator />
       <AddProjectToMachineDialogHost />
+      <CreateProjectDialogHost />
       <UseInAnotherAppDialogHost />
       {import.meta.env.DEV && primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}
     </>

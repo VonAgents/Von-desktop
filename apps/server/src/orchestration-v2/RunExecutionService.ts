@@ -61,6 +61,7 @@ import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import * as RunFinalizationService from "./RunFinalizationService.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import { type RunTodoLists, settleRunTodoLists } from "./todoListSettlement.ts";
 import { userFacingDatabaseErrorMessage } from "./UserFacingErrors.ts";
 
 export interface ProviderEventRoutingState {
@@ -676,6 +677,11 @@ export interface RunExecutionServiceV2StartRootRunInput {
     threadId: ThreadId,
     nodeIds: ReadonlyArray<NodeId>,
   ) => Effect.Effect<UnsettledWork, ProjectionStoreV2Error>;
+  /** Stored `todo_list` plans, nodes, and turn items for this run so finalization settles them. */
+  readonly loadRunTodoLists?: (
+    threadId: ThreadId,
+    runId: OrchestrationV2Run["id"],
+  ) => Effect.Effect<RunTodoLists, ProjectionStoreV2Error>;
   readonly message: ProviderAdapter.ProviderAdapterV2TurnMessage;
   readonly modelSelection: ModelSelection;
   readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
@@ -746,6 +752,7 @@ export const layer: Layer.Layer<
         readonly abandonedProviderTurn?: OrchestrationV2ProviderTurn;
         // Stored root tool calls still open when the provider runtime was lost; nothing else ends them.
         readonly lostToolCalls?: ReadonlyArray<OrchestrationV2TurnItem>;
+        readonly loadRunTodoLists?: RunExecutionServiceV2StartRootRunInput["loadRunTodoLists"];
         readonly restoredHandoffs?: ReadonlyArray<OrchestrationV2ContextHandoff>;
         readonly terminal: ProviderTerminalEvent;
         readonly completedAt?: DateTime.Utc;
@@ -847,6 +854,28 @@ export const layer: Layer.Layer<
                 allocateEventId,
               })
             : [];
+        const settledTodoListEvents =
+          input.loadRunTodoLists === undefined
+            ? []
+            : yield* input.loadRunTodoLists(input.run.threadId, input.run.id).pipe(
+                Effect.flatMap((todoLists) =>
+                  settleRunTodoLists({
+                    run: input.run,
+                    todoLists,
+                    status: input.terminal.status,
+                    completedAt,
+                    allocateEventId,
+                  }),
+                ),
+                Effect.catchCauseIf(
+                  (cause) => !Cause.hasInterruptsOnly(cause),
+                  (cause) =>
+                    Effect.logWarning("orchestration V2 failed to settle run todo lists", {
+                      runId: input.run.id,
+                      cause,
+                    }).pipe(Effect.as([] as ReadonlyArray<OrchestrationV2DomainEvent>)),
+                ),
+              );
         // The run settles now; turn-end checkpoint capture follows on this thread's effect lane.
         const persistedStatus = input.terminal.status;
         // Omit delegatedCompletion; the startup snapshot must not overwrite newer acknowledgements, successors, or Stop barriers.
@@ -896,6 +925,7 @@ export const layer: Layer.Layer<
               : [],
           events: [
             ...cascadedSubagentEvents,
+            ...settledTodoListEvents,
             ...(yield* interruptLostToolCalls({
               run: input.run,
               toolCalls: input.lostToolCalls ?? [],
@@ -1352,6 +1382,9 @@ export const layer: Layer.Layer<
                   : { loadRunInterruptReason: input.loadRunInterruptReason }),
                 openRunOwnedSubagents: openSubagents,
                 openRunOwnedSubagentsTerminal: terminal,
+                ...(input.loadRunTodoLists === undefined
+                  ? {}
+                  : { loadRunTodoLists: input.loadRunTodoLists }),
                 ...(abandonedProviderTurn === undefined ? {} : { abandonedProviderTurn }),
                 ...(restoredHandoffs === undefined ? {} : { restoredHandoffs }),
                 terminal: settledTerminal,
@@ -2200,6 +2233,9 @@ export const layer: Layer.Layer<
                       expectedStatus: "running",
                     },
                     openRunOwnedSubagents: openSubagents,
+                    ...(input.loadRunTodoLists === undefined
+                      ? {}
+                      : { loadRunTodoLists: input.loadRunTodoLists }),
                     ...(abandonedProviderTurn === null ? {} : { abandonedProviderTurn }),
                     ...(recoveredHandoffs === undefined
                       ? {}
@@ -2376,6 +2412,9 @@ export const layer: Layer.Layer<
                             expectedStatus: "running",
                           },
                           openRunOwnedSubagents: openSubagents,
+                          ...(input.loadRunTodoLists === undefined
+                            ? {}
+                            : { loadRunTodoLists: input.loadRunTodoLists }),
                           terminal: makeFailedTerminalEvent(
                             makeProviderFailure({
                               cause: Cause.squash(cause),
