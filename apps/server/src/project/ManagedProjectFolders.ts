@@ -126,6 +126,9 @@ export class ManagedProjectFolders extends Context.Service<
     /** Removes failed/cancelled creations' folders only while no project owns them. */
     readonly createNotebook: (input: {
       readonly title: string;
+      readonly memoryMode?: "notebook" | "global" | "both" | undefined;
+      readonly instructions?: string | null | undefined;
+      readonly defaultConnectorIds?: ReadonlyArray<string> | undefined;
       readonly documentsDirectory?: string | undefined;
     }) => Effect.Effect<
       {
@@ -566,6 +569,11 @@ const make = Effect.gen(function* () {
         projectId: ProjectId.make(id),
         title: input.title,
         kind: "chat",
+        ...(input.memoryMode === undefined ? {} : { memoryMode: input.memoryMode }),
+        ...(input.instructions === undefined ? {} : { instructions: input.instructions }),
+        ...(input.defaultConnectorIds === undefined
+          ? {}
+          : { defaultConnectorIds: [...input.defaultConnectorIds] }),
         defaultThreadEnvMode: "local",
         workspaceRoot,
       })

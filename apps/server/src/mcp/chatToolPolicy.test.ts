@@ -2,12 +2,16 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   CHAT_ALLOWED_MCP_TOOLS,
+  CHAT_DEEP_THINKING_EXTRA_MCP_TOOLS,
+  CHAT_DEEP_THINKING_MCP_CAPABILITY,
   CHAT_DIRECT_MCP_TOOLS,
   CHAT_MODE_MCP_CAPABILITY,
   CLAUDE_CHAT_BUILT_IN_TOOLS,
+  CLAUDE_CHAT_DEEP_THINKING_MCP_ALLOWED_TOOLS,
   CLAUDE_CHAT_DISALLOWED_TOOLS,
   filterMcpToolsForProjectKind,
   isChatMcpSession,
+  isDeepThinkingChatMcpSession,
   isMcpToolAllowedForProjectKind,
   mcpCapabilitiesForProjectKind,
 } from "./chatToolPolicy.ts";
@@ -159,12 +163,12 @@ describe("chatToolPolicy", () => {
     expect(isChatMcpSession({ capabilities: codeCaps })).toBe(false);
   });
 
-  it("permits Claude chat built-in research tools while blocking filesystem mutation tools", () => {
-    expect(CLAUDE_CHAT_BUILT_IN_TOOLS).toContain("WebSearch");
-    expect(CLAUDE_CHAT_BUILT_IN_TOOLS).toContain("WebFetch");
-    expect(CLAUDE_CHAT_BUILT_IN_TOOLS).toContain("Read");
-    expect(CLAUDE_CHAT_BUILT_IN_TOOLS).toContain("Bash");
-    expect(CLAUDE_CHAT_DISALLOWED_TOOLS).not.toContain("Bash");
+  it("permits only Claude web research built-in tools while blocking shell and filesystem tools", () => {
+    expect(CLAUDE_CHAT_BUILT_IN_TOOLS).toEqual(["WebSearch", "WebFetch"]);
+    expect(CLAUDE_CHAT_DISALLOWED_TOOLS).toContain("Read");
+    expect(CLAUDE_CHAT_DISALLOWED_TOOLS).toContain("Bash");
+    expect(CLAUDE_CHAT_DISALLOWED_TOOLS).toContain("LS");
+    expect(CLAUDE_CHAT_DISALLOWED_TOOLS).toContain("NotebookRead");
     expect(CLAUDE_CHAT_DISALLOWED_TOOLS).toContain("Edit");
     expect(CLAUDE_CHAT_DISALLOWED_TOOLS).toContain("Write");
     expect(CHAT_DIRECT_MCP_TOOLS.has("create_document")).toBe(true);
@@ -179,5 +183,38 @@ describe("chatToolPolicy", () => {
     expect(CHAT_ALLOWED_MCP_TOOLS.has("skills_list")).toBe(true);
     expect(CHAT_ALLOWED_MCP_TOOLS.has("skills_read")).toBe(true);
     expect(CHAT_ALLOWED_MCP_TOOLS.has("skills_install")).toBe(false);
+  });
+
+  it("gates deep-thinking research and document self-check tools strictly behind deepThinking mode", () => {
+    for (const toolName of CHAT_DEEP_THINKING_EXTRA_MCP_TOOLS) {
+      expect(isMcpToolAllowedForProjectKind(toolName, "chat")).toBe(false);
+      expect(isMcpToolAllowedForProjectKind(toolName, "chat", { deepThinking: true })).toBe(true);
+      expect(CLAUDE_CHAT_DEEP_THINKING_MCP_ALLOWED_TOOLS).toContain(`mcp__deck-code__${toolName}`);
+    }
+    expect(
+      isMcpToolAllowedForProjectKind("query_folder_documents", "chat", { deepThinking: true }),
+    ).toBe(false);
+    expect(
+      isMcpToolAllowedForProjectKind("read_document_locator", "chat", { deepThinking: true }),
+    ).toBe(false);
+    expect(isMcpToolAllowedForProjectKind("delegate_task", "chat", { deepThinking: true })).toBe(
+      false,
+    );
+    expect(isMcpToolAllowedForProjectKind("preview_open", "chat", { deepThinking: true })).toBe(
+      false,
+    );
+
+    const deepCaps = mcpCapabilitiesForProjectKind({
+      projectKind: "chat",
+      deepThinking: true,
+      browserToolsAvailable: true,
+      deviceToolsAvailable: true,
+      supportsBackgroundWait: true,
+    });
+    expect(deepCaps.has(CHAT_MODE_MCP_CAPABILITY)).toBe(true);
+    expect(deepCaps.has(CHAT_DEEP_THINKING_MCP_CAPABILITY)).toBe(true);
+    expect(deepCaps.has("preview")).toBe(false);
+    expect(deepCaps.has("orchestration")).toBe(false);
+    expect(isDeepThinkingChatMcpSession({ capabilities: deepCaps })).toBe(true);
   });
 });

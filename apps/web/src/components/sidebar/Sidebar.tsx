@@ -94,7 +94,10 @@ import { configuredHostedAppUrl } from "../../utils/hostedPairing";
 import { useSidebarPendingFileDropStore } from "../../stores/sidebarPendingFileDropStore";
 import { SidebarFolderDrop } from "./SidebarFolderDrop";
 import { useChatSideMode } from "../../chat-side/mode/useChatSideMode";
-import { NewNotebookDialog } from "../../chat-side/notebooks/NewNotebookDialog";
+import {
+  NewNotebookDialog,
+  type NewNotebookOptions,
+} from "../../chat-side/notebooks/NewNotebookDialog";
 import { useCreateNotebook } from "../../chat-side/notebooks/useCreateNotebook";
 import {
   getProjectOrderKey,
@@ -2872,14 +2875,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     void startScratchThread(environmentId);
   };
 
-  const handleCreateNotebook = async (title: string) => {
+  const handleCreateNotebook = async (options: NewNotebookOptions) => {
     const environmentId =
       chosenProjectGroups[0]?.environmentId ??
       projectGroups[0]?.environmentId ??
       primaryEnvironmentId;
     if (environmentId === undefined || environmentId === null) return;
     setNewNotebookPending(true);
-    const projectId = await createNotebook(environmentId, title);
+    const projectId = await createNotebook(environmentId, options);
     setNewNotebookPending(false);
     if (projectId === null) return;
     setNewNotebookOpen(false);
@@ -3353,8 +3356,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       {newNotebookOpen ? (
         <NewNotebookDialog
           pending={newNotebookPending}
-          onCreate={(title) => {
-            void handleCreateNotebook(title);
+          environmentId={
+            chosenProjectGroups[0]?.environmentId ??
+            projectGroups[0]?.environmentId ??
+            primaryEnvironmentId ??
+            null
+          }
+          onCreate={(options) => {
+            void handleCreateNotebook(options);
           }}
           onOpenChange={setNewNotebookOpen}
         />

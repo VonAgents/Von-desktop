@@ -251,6 +251,16 @@ export const MEMORY_CONTENT_MAX_LENGTH = 320;
 export const MEMORY_STALE_DAYS = 60;
 export const MEMORY_RECALL_LIMIT = 12;
 
+export const NOTEBOOK_INSTRUCTIONS_MAX_LENGTH = 2000;
+export const NOTEBOOK_DEFAULT_CONNECTORS_MAX = 20;
+
+export const DEEP_THINKING_MIN_MINUTES = 3;
+export const DEEP_THINKING_DEFAULT_MAX_MINUTES = 10;
+export const DEEP_THINKING_MAX_MINUTES = 10;
+
+export const NotebookMemoryMode = Schema.Literals(["notebook", "global", "both"]);
+export type NotebookMemoryMode = typeof NotebookMemoryMode.Type;
+
 export const MemoryId = TrimmedNonEmptyString.pipe(Schema.brand("MemoryId"));
 export type MemoryId = typeof MemoryId.Type;
 

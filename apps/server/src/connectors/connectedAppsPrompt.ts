@@ -39,20 +39,20 @@ const CONNECTOR_MENTION_RE = /(?:^|(?<=\s))Use ([^:\r\n]{1,64}):(?=\s|$)/g;
  */
 const CONNECTED_APP_QUICK_ACTIONS: Readonly<Record<string, string>> = {
   gmail:
-    "GMAIL_FETCH_EMAILS {query?, max_results?, label_ids?, include_spam_trash?}; GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID {message_id, format?}; GMAIL_LIST_THREADS {query?, max_results?}; GMAIL_SEND_EMAIL {recipient_email, body, subject?, cc?, bcc?, is_html?}; GMAIL_REPLY_TO_THREAD {thread_id, message_body, recipient_email, cc?, bcc?}; GMAIL_CREATE_EMAIL_DRAFT {recipient_email, subject, body, thread_id?}",
+    'GMAIL_FETCH_EMAILS {query?, max_results?, label_ids?, include_spam_trash?}; GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID {message_id, format?}; GMAIL_LIST_THREADS {query?, max_results?}; GMAIL_SEND_EMAIL {recipient_email, body, subject?, cc?, bcc?, is_html?}; GMAIL_REPLY_TO_THREAD {thread_id, message_body, recipient_email, cc?, bcc?}; GMAIL_CREATE_EMAIL_DRAFT {recipient_email, subject, body, thread_id?}; GMAIL_LIST_LABELS {}; GMAIL_CREATE_LABEL {label_name, label_list_visibility?, message_list_visibility?, background_color?, text_color?}; GMAIL_PATCH_LABEL {id, label_name?, label_list_visibility?, message_list_visibility?, background_color?, text_color?}; GMAIL_UPDATE_LABEL {id, label_name, label_list_visibility?, message_list_visibility?, background_color?, text_color?}; GMAIL_DELETE_LABEL {id}; GMAIL_ADD_LABEL_TO_EMAIL {message_id, add_label_ids?, remove_label_ids?}; GMAIL_MODIFY_THREAD_LABELS {thread_id, add_label_ids?, remove_label_ids?}; GMAIL_BATCH_MODIFY_MESSAGES {message_ids, add_label_ids?, remove_label_ids?}; GMAIL_MOVE_TO_TRASH {message_id} (note: archive by removing "INBOX" via remove_label_ids)',
   outlook:
     "OUTLOOK_OUTLOOK_LIST_MESSAGES {top?, skip?, folder?, is_read?, orderby?}; OUTLOOK_OUTLOOK_SEND_EMAIL {to_email, subject, body, cc_emails?, bcc_emails?, is_html?}; OUTLOOK_OUTLOOK_REPLY_EMAIL {message_id, comment, cc_emails?, bcc_emails?}",
   googlecalendar:
-    'GOOGLECALENDAR_EVENTS_LIST {calendarId ("primary"), timeMin?, timeMax?, q?, maxResults?, singleEvents?}; GOOGLECALENDAR_CREATE_EVENT {start_datetime, summary?, description?, location?, timezone?, attendees?, event_duration_hour?, event_duration_minutes?, calendar_id?}; GOOGLECALENDAR_UPDATE_EVENT {event_id, start_datetime, summary?, description?, location?, timezone?, attendees?}; GOOGLECALENDAR_FIND_FREE_SLOTS {time_min?, time_max?, timezone?, items?}',
+    'GOOGLECALENDAR_EVENTS_LIST {calendarId ("primary"), timeMin?, timeMax?, q?, maxResults?, singleEvents?}; GOOGLECALENDAR_CREATE_EVENT {start_datetime, summary?, description?, location?, timezone?, attendees?, event_duration_hour?, event_duration_minutes?, calendar_id?}; GOOGLECALENDAR_UPDATE_EVENT {event_id, start_datetime, summary?, description?, location?, timezone?, attendees?}; GOOGLECALENDAR_DELETE_EVENT {event_id, calendar_id?}; GOOGLECALENDAR_FIND_FREE_SLOTS {time_min?, time_max?, timezone?, items?}',
   googledrive:
-    "GOOGLEDRIVE_FIND_FILE {q?, pageSize?, orderBy?, fields?}; GOOGLEDRIVE_LIST_FILES {q?, pageSize?, orderBy?, fields?}; GOOGLEDRIVE_GET_FILE_METADATA {fileId}; GOOGLEDRIVE_CREATE_FOLDER {folder_name, parent_id?}",
+    "GOOGLEDRIVE_FIND_FILE {q?, pageSize?, orderBy?, fields?}; GOOGLEDRIVE_LIST_FILES {q?, pageSize?, orderBy?, fields?}; GOOGLEDRIVE_GET_FILE_METADATA {fileId}; GOOGLEDRIVE_CREATE_FOLDER {folder_name, parent_id?}; GOOGLEDRIVE_DELETE_FILE {file_id}",
   googledocs: "GOOGLEDOCS_GET_DOCUMENT_BY_ID {id}; GOOGLEDOCS_CREATE_DOCUMENT {title, text}",
   googlesheets:
-    "GOOGLESHEETS_BATCH_GET {spreadsheet_id, ranges?}; GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND {spreadsheetId, range, valueInputOption, values}; GOOGLESHEETS_BATCH_UPDATE {spreadsheet_id, sheet_name, values, first_cell_location?, valueInputOption?}",
+    "GOOGLESHEETS_BATCH_GET {spreadsheet_id, ranges?}; GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND {spreadsheetId, range, valueInputOption, values}; GOOGLESHEETS_BATCH_UPDATE {spreadsheet_id, sheet_name, values, first_cell_location?, valueInputOption?}; GOOGLESHEETS_CLEAR_SHEET_VALUES {spreadsheet_id, range}",
   slack:
-    "SLACK_LIST_ALL_CHANNELS {types?, limit?, exclude_archived?, channel_name?}; SLACK_FETCH_CONVERSATION_HISTORY {channel, limit?, latest?, oldest?}; SLACK_SEND_MESSAGE {channel, text?, thread_ts?, markdown_text?}; SLACK_SEARCH_MESSAGES {query, count?, sort?, sort_dir?}",
+    "SLACK_LIST_ALL_CHANNELS {types?, limit?, exclude_archived?, channel_name?}; SLACK_FETCH_CONVERSATION_HISTORY {channel, limit?, latest?, oldest?}; SLACK_SEND_MESSAGE {channel, text?, thread_ts?, markdown_text?}; SLACK_SEARCH_MESSAGES {query, count?, sort?, sort_dir?}; SLACK_ARCHIVE_CONVERSATION {channel}; SLACK_DELETE_MESSAGE {channel, ts}",
   notion:
-    "NOTION_SEARCH_NOTION_PAGE {query?, page_size?, filter_value?}; NOTION_FETCH_ROW {page_id}; NOTION_CREATE_NOTION_PAGE {parent_id, title}; NOTION_QUERY_DATABASE {database_id, page_size?, sorts?}; NOTION_APPEND_BLOCK_CHILDREN {block_id, children}",
+    "NOTION_SEARCH_NOTION_PAGE {query?, page_size?, filter_value?}; NOTION_FETCH_ROW {page_id}; NOTION_CREATE_NOTION_PAGE {parent_id, title}; NOTION_QUERY_DATABASE {database_id, page_size?, sorts?}; NOTION_APPEND_BLOCK_CHILDREN {block_id, children}; NOTION_UPDATE_PAGE {page_id, properties?, archived?}; NOTION_ARCHIVE_NOTION_PAGE {page_id}",
   linear:
     "LINEAR_LIST_LINEAR_ISSUES {first?, project_id?, assignee_id?}; LINEAR_LIST_LINEAR_TEAMS {project_id}; LINEAR_CREATE_LINEAR_ISSUE {team_id, title, priority?, state_id?, due_date?}; LINEAR_UPDATE_ISSUE {issue_id, title?, state_id?, priority?, due_date?}; LINEAR_CREATE_LINEAR_COMMENT {issue_id, body}",
   github:
@@ -316,8 +316,34 @@ function matchRowForMention(
   });
 }
 
+/**
+ * Prioritize notebook-selected default connectors at the front of the prompt list while keeping
+ * other connected apps available below them.
+ */
+export function prioritizeConnectedAppsForNotebook(
+  rows: ReadonlyArray<ConnectedAppPromptRow>,
+  defaultConnectorIds?: ReadonlyArray<string>,
+): ReadonlyArray<ConnectedAppPromptRow> {
+  if (!defaultConnectorIds || defaultConnectorIds.length === 0) return rows;
+  const preferred = new Set(defaultConnectorIds.map((id) => id.trim().toLowerCase()));
+  const matched: Array<ConnectedAppPromptRow> = [];
+  const rest: Array<ConnectedAppPromptRow> = [];
+  for (const row of rows) {
+    const isPreferred =
+      preferred.has(row.connector_id.toLowerCase()) ||
+      preferred.has(row.composio_toolkit_slug.toLowerCase()) ||
+      preferred.has(row.name.toLowerCase());
+    if (isPreferred) matched.push(row);
+    else rest.push(row);
+  }
+  return [...matched, ...rest];
+}
+
 /** Reads connected apps directly from SQLite with zero network calls. */
-export const loadConnectedAppsContext = (sql: SqlClient.SqlClient) =>
+export const loadConnectedAppsContext = (
+  sql: SqlClient.SqlClient,
+  options?: { readonly defaultConnectorIds?: ReadonlyArray<string> | undefined },
+) =>
   sql<ConnectedAppPromptRow>`
     SELECT
       connector_id,
@@ -328,7 +354,27 @@ export const loadConnectedAppsContext = (sql: SqlClient.SqlClient) =>
     FROM connector_connections
     WHERE status = 'connected'
     ORDER BY LOWER(name) ASC
-  `.pipe(Effect.map(formatConnectedAppsContext));
+  `.pipe(
+    Effect.map((rows) => {
+      const ordered = prioritizeConnectedAppsForNotebook(rows, options?.defaultConnectorIds);
+      const base = formatConnectedAppsContext(ordered);
+      if (!base || !options?.defaultConnectorIds || options.defaultConnectorIds.length === 0) {
+        return base;
+      }
+      const preferredNames = ordered
+        .filter((row) =>
+          options.defaultConnectorIds!.some(
+            (id) =>
+              id.toLowerCase() === row.connector_id.toLowerCase() ||
+              id.toLowerCase() === row.composio_toolkit_slug.toLowerCase() ||
+              id.toLowerCase() === row.name.toLowerCase(),
+          ),
+        )
+        .map((row) => sanitizeInline(row.name || row.connector_id));
+      if (preferredNames.length === 0) return base;
+      return `Preferred notebook apps: ${preferredNames.join(", ")}\n${base}`;
+    }),
+  );
 
 /**
  * Resolves explicit `/<app>` mentions (`Use <App>:`) in the current user prompt into

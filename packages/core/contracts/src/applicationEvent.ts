@@ -13,6 +13,7 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { RepositoryIdentity, ThreadEnvMode } from "./environment.ts";
+import { NotebookMemoryMode } from "./chatSide.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import type { OrchestrationV2StoredEvent } from "./orchestrationV2.ts";
 import { ProjectScript, ProjectTrackedFolders, StoredProjectIcon } from "./project.ts";
@@ -41,6 +42,9 @@ export const ApplicationProjectCreatedPayload = Schema.Struct({
   kind: Schema.optional(Schema.Literals(["chat", "code"])),
   /** The profile's default chat container; absent means false. */
   isDefaultChat: Schema.optional(Schema.Boolean),
+  memoryMode: Schema.optional(NotebookMemoryMode),
+  instructions: Schema.optional(Schema.NullOr(Schema.String)),
+  defaultConnectorIds: Schema.optional(Schema.Array(Schema.String)),
   workspaceRoot: TrimmedNonEmptyString,
   repositoryIdentity: Schema.optional(Schema.NullOr(RepositoryIdentity)),
   defaultModelSelection: Schema.NullOr(ModelSelection),
@@ -58,6 +62,9 @@ export const ApplicationProjectMetaUpdatedPayload = Schema.Struct({
   projectId: ProjectId,
   title: Schema.optional(TrimmedNonEmptyString),
   kind: Schema.optional(Schema.Literals(["chat", "code"])),
+  memoryMode: Schema.optional(NotebookMemoryMode),
+  instructions: Schema.optional(Schema.NullOr(Schema.String)),
+  defaultConnectorIds: Schema.optional(Schema.Array(Schema.String)),
   workspaceRoot: Schema.optional(TrimmedNonEmptyString),
   repositoryIdentity: Schema.optional(Schema.NullOr(RepositoryIdentity)),
   defaultModelSelection: Schema.optional(Schema.NullOr(ModelSelection)),

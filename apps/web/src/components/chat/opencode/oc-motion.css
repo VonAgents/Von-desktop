@@ -1513,3 +1513,273 @@ html[data-oc-perf="constrained"] .oc-status-swap {
     animation: none;
   }
 }
+
+/* ── Chat mode smooth crescent-morphing app logo indicator ───────── */
+@keyframes oc-chat-logo-breathe {
+  0%,
+  100% {
+    transform: rotate(0deg) scale(1);
+    opacity: 0.86;
+  }
+  50% {
+    transform: rotate(18deg) scale(0.95);
+    opacity: 1;
+  }
+}
+
+@keyframes oc-chat-logo-fade {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+.oc-chat-logo-mark {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  color: var(--oc-muted);
+  transform-origin: center;
+  animation: oc-chat-logo-breathe 2.8s cubic-bezier(0.77, 0, 0.175, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.oc-chat-logo-mask-base {
+  fill: #fff;
+}
+
+.oc-chat-logo-cutout {
+  fill: #000;
+}
+
+.oc-chat-logo-static {
+  display: none;
+}
+
+.oc-chat-logo-mark[data-active="false"] {
+  animation: none;
+  transform: none;
+  opacity: 0.72;
+}
+
+.oc-chat-logo-mark[data-active="false"] .oc-chat-logo-animated {
+  display: none;
+}
+
+.oc-chat-logo-mark[data-active="false"] .oc-chat-logo-static {
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oc-chat-logo-mark {
+    animation: oc-chat-logo-fade 2.4s ease-in-out infinite;
+    transform: none;
+  }
+
+  .oc-chat-logo-mark[data-active="false"] {
+    animation: none;
+    opacity: 0.72;
+  }
+
+  .oc-chat-logo-animated {
+    display: none;
+  }
+
+  .oc-chat-logo-static {
+    display: block;
+  }
+}
+
+/* ── Chat mode scattered pixelated thinking word reveal ─────────── */
+@keyframes oc-pixel-glyph-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 1.5px, 0);
+  }
+  50% {
+    opacity: 0.45;
+    transform: translate3d(0, 0.5px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes oc-pixel-glyph-out {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    opacity: 0.38;
+    transform: translate3d(0, -0.5px, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -1px, 0);
+  }
+}
+
+@keyframes oc-pixel-tile-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 1px, 0);
+  }
+  30% {
+    opacity: 0.48;
+    transform: translate3d(0, 0, 0);
+  }
+  70% {
+    opacity: 0.16;
+    transform: translate3d(0, -0.5px, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -1px, 0);
+  }
+}
+
+@keyframes oc-pixel-tile-out {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+  }
+  35% {
+    opacity: 0.42;
+    transform: translate3d(0, -0.5px, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -1px, 0);
+  }
+}
+
+@keyframes oc-pixel-word-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes oc-pixel-word-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.oc-pixel-word {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: var(--oc-muted);
+}
+
+.oc-pixel-space {
+  display: inline-block;
+  white-space: pre;
+}
+
+.oc-pixel-cell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.oc-pixel-glyph {
+  display: inline-block;
+  will-change: transform, opacity;
+}
+
+.oc-pixel-tile {
+  position: absolute;
+  inset: 0;
+  width: 0.42em;
+  height: 0.42em;
+  margin: auto;
+  border-radius: 0.5px;
+  background-color: currentColor;
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.oc-pixel-word[data-phase="enter"] .oc-pixel-glyph {
+  opacity: 0;
+  animation: oc-pixel-glyph-in 220ms steps(4, end) calc(var(--oc-px-in-delay, 0ms) + 45ms) both;
+}
+
+.oc-pixel-word[data-phase="enter"] .oc-pixel-tile {
+  animation: oc-pixel-tile-in 240ms steps(3, end) var(--oc-px-in-delay, 0ms) both;
+}
+
+.oc-pixel-word[data-phase="hold"] .oc-pixel-glyph {
+  opacity: 1;
+  transform: none;
+}
+
+.oc-pixel-word[data-phase="exit"] .oc-pixel-glyph {
+  opacity: 1;
+  animation: oc-pixel-glyph-out 160ms steps(4, end) var(--oc-px-out-delay, 0ms) both;
+}
+
+.oc-pixel-word[data-phase="exit"] .oc-pixel-tile {
+  animation: oc-pixel-tile-out 180ms steps(3, end) var(--oc-px-out-delay, 0ms) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oc-pixel-glyph,
+  .oc-pixel-tile {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  .oc-pixel-tile {
+    display: none;
+  }
+
+  .oc-pixel-word[data-phase="enter"] {
+    animation: oc-pixel-word-fade-in 260ms ease-out both;
+  }
+
+  .oc-pixel-word[data-phase="exit"] {
+    animation: oc-pixel-word-fade-out 260ms ease-out both;
+  }
+
+  .oc-pixel-word[data-phase="hold"] {
+    opacity: 1;
+  }
+}
+
+/* ── Chat mode Deep Thinking brain toggle active state ──────────── */
+.oc-deep-thinking-toggle > button {
+  transition:
+    color 180ms var(--oc-ease-out),
+    background-color 180ms var(--oc-ease-out),
+    border-color 180ms var(--oc-ease-out),
+    box-shadow 180ms var(--oc-ease-out);
+}
+
+.oc-deep-thinking-toggle[data-active="true"] > button {
+  color: var(--foreground);
+  border-color: color-mix(in srgb, var(--foreground) 16%, transparent);
+  background-color: color-mix(in srgb, var(--foreground) 10%, transparent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--foreground) 10%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oc-deep-thinking-toggle > button {
+    transition-duration: 0ms;
+  }
+}

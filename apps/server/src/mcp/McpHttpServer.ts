@@ -54,7 +54,10 @@ import {
   toolOutcome,
 } from "../telemetry/ProviderDimensions.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
-import { isMcpToolAllowedForProjectKind } from "./chatToolPolicy.ts";
+import {
+  CHAT_DEEP_THINKING_MCP_CAPABILITY,
+  isMcpToolAllowedForProjectKind,
+} from "./chatToolPolicy.ts";
 import * as McpClientInput from "./McpClientInput.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
@@ -405,8 +408,45 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
           ? false
           : yield* Cache.get(forgeOfThread, limited.thread.threadId);
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
+    let effectiveCapabilities = limited.capabilities;
+    if (
+      limited.projectKind === "chat" &&
+      limited.thread !== undefined &&
+      Option.isSome(projections)
+    ) {
+      const deepThinkingActive = yield* projections.value
+        .getThreadRecords(limited.thread.threadId, ["runs"])
+        .pipe(
+          Effect.map((records) => {
+            const active = records.runs.findLast(
+              (run) =>
+                run.status === "preparing" ||
+                run.status === "starting" ||
+                run.status === "running" ||
+                run.status === "waiting",
+            );
+            const current = active ?? records.runs.at(-1);
+            return current?.deepThinking === true;
+          }),
+          Effect.orElseSucceed(() => false),
+        );
+      if (deepThinkingActive && !effectiveCapabilities.has(CHAT_DEEP_THINKING_MCP_CAPABILITY)) {
+        effectiveCapabilities = new Set([
+          ...effectiveCapabilities,
+          CHAT_DEEP_THINKING_MCP_CAPABILITY,
+        ]);
+      } else if (
+        !deepThinkingActive &&
+        effectiveCapabilities.has(CHAT_DEEP_THINKING_MCP_CAPABILITY)
+      ) {
+        const next = new Set(effectiveCapabilities);
+        next.delete(CHAT_DEEP_THINKING_MCP_CAPABILITY);
+        effectiveCapabilities = next;
+      }
+    }
     return {
       ...limited,
+      capabilities: effectiveCapabilities,
       linkedEnvironments,
       agentFeedback,
       workflows,
@@ -1466,6 +1506,7 @@ const withProjectKindToolGuard = Effect.fn("McpHttpServer.withProjectKindToolGua
         scope?.projectKind === "chat" &&
         !isMcpToolAllowedForProjectKind(toolName, "chat", {
           exposureMode: scope.toolExposure,
+          deepThinking: scope.capabilities.has(CHAT_DEEP_THINKING_MCP_CAPABILITY),
         })
       ) {
         return new McpSchema.CallToolResult({
@@ -1769,7 +1810,12 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
             new McpSchema.InvalidParams({ message: `Cannot invoke '${name}' via tool_call.` }),
           );
         }
-        if (invocation.projectKind === "chat" && !isMcpToolAllowedForProjectKind(name, "chat")) {
+        if (
+          invocation.projectKind === "chat" &&
+          !isMcpToolAllowedForProjectKind(name, "chat", {
+            deepThinking: invocation.capabilities.has(CHAT_DEEP_THINKING_MCP_CAPABILITY),
+          })
+        ) {
           return Effect.fail(
             new McpSchema.InvalidParams({
               message: `Tool '${name}' is not available in chat mode.`,
@@ -1864,16 +1910,17 @@ const layerDeferredListing = McpServer.visibility(
       const providerSessionId = scopeValue?.thread?.providerSessionId;
       const projectKind = scopeValue?.projectKind;
       const mode = parseMcpToolExposureMode(headers[MCP_TOOL_EXPOSURE_HEADER]);
+      const deepThinking = scopeValue?.capabilities.has(CHAT_DEEP_THINKING_MCP_CAPABILITY) === true;
       if (
         projectKind === "chat" &&
-        !isMcpToolAllowedForProjectKind(target, "chat", { exposureMode: mode })
+        !isMcpToolAllowedForProjectKind(target, "chat", { exposureMode: mode, deepThinking })
       ) {
         return false;
       }
       if (mode === undefined || providerSessionId === undefined) {
         return target !== McpToolExposure.TOOL_SEARCH && target !== McpToolExposure.TOOL_CALL;
       }
-      return exposure.isListed(providerSessionId, target, mode, projectKind);
+      return exposure.isListed(providerSessionId, target, mode, projectKind, deepThinking);
     });
   }),
   { global: true },

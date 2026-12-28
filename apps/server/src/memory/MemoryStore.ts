@@ -10,6 +10,7 @@ import {
   type MemoryEntry,
   type MemoryId,
   type MemorySource,
+  type NotebookMemoryMode,
   type ProjectId,
 } from "@von/contracts";
 import * as Context from "effect/Context";
@@ -61,6 +62,7 @@ export interface MemoryStoreService {
   readonly setEnabled: (enabled: boolean) => Effect.Effect<boolean, MemoryStoreError>;
   readonly list: (input?: {
     readonly projectId?: ProjectId | null | undefined;
+    readonly memoryMode?: NotebookMemoryMode | undefined;
     readonly query?: string | undefined;
   }) => Effect.Effect<ReadonlyArray<MemoryEntry>, MemoryStoreError>;
   readonly search: (input?: {
@@ -75,6 +77,7 @@ export interface MemoryStoreService {
   readonly clear: () => Effect.Effect<number, MemoryStoreError>;
   readonly renderContext: (input: {
     readonly projectId: ProjectId | null;
+    readonly memoryMode?: NotebookMemoryMode | undefined;
     readonly promptText?: string | undefined;
     readonly activeApps?: ReadonlyArray<string> | undefined;
   }) => Effect.Effect<string, MemoryStoreError>;
@@ -572,6 +575,7 @@ export const make: Effect.Effect<MemoryStoreService, never, SqlClient.SqlClient>
       const now = yield* DateTime.now;
       yield* pruneStale(now);
 
+      const memoryMode = input?.memoryMode ?? "both";
       const rows =
         input?.projectId === undefined
           ? yield* sql<MemoryRow>`
@@ -580,18 +584,34 @@ export const make: Effect.Effect<MemoryStoreService, never, SqlClient.SqlClient>
               ORDER BY pinned DESC, updated_at DESC
             `.pipe(Effect.mapError(mapSqlError("list")))
           : input.projectId === null
-            ? yield* sql<MemoryRow>`
-                SELECT id, title, content, project_id, pinned, source, created_at, updated_at, last_used_at
-                FROM memories
-                WHERE project_id IS NULL
-                ORDER BY pinned DESC, updated_at DESC
-              `.pipe(Effect.mapError(mapSqlError("list")))
-            : yield* sql<MemoryRow>`
-                SELECT id, title, content, project_id, pinned, source, created_at, updated_at, last_used_at
-                FROM memories
-                WHERE project_id IS NULL OR project_id = ${input.projectId}
-                ORDER BY pinned DESC, updated_at DESC
-              `.pipe(Effect.mapError(mapSqlError("list")));
+            ? memoryMode === "notebook"
+              ? []
+              : yield* sql<MemoryRow>`
+                  SELECT id, title, content, project_id, pinned, source, created_at, updated_at, last_used_at
+                  FROM memories
+                  WHERE project_id IS NULL
+                  ORDER BY pinned DESC, updated_at DESC
+                `.pipe(Effect.mapError(mapSqlError("list")))
+            : memoryMode === "notebook"
+              ? yield* sql<MemoryRow>`
+                  SELECT id, title, content, project_id, pinned, source, created_at, updated_at, last_used_at
+                  FROM memories
+                  WHERE project_id = ${input.projectId}
+                  ORDER BY pinned DESC, updated_at DESC
+                `.pipe(Effect.mapError(mapSqlError("list")))
+              : memoryMode === "global"
+                ? yield* sql<MemoryRow>`
+                    SELECT id, title, content, project_id, pinned, source, created_at, updated_at, last_used_at
+                    FROM memories
+                    WHERE project_id IS NULL
+                    ORDER BY pinned DESC, updated_at DESC
+                  `.pipe(Effect.mapError(mapSqlError("list")))
+                : yield* sql<MemoryRow>`
+                    SELECT id, title, content, project_id, pinned, source, created_at, updated_at, last_used_at
+                    FROM memories
+                    WHERE project_id IS NULL OR project_id = ${input.projectId}
+                    ORDER BY pinned DESC, updated_at DESC
+                  `.pipe(Effect.mapError(mapSqlError("list")));
 
       const entries = rows.map(rowToEntry);
       const query = input?.query?.trim().toLowerCase() ?? "";
@@ -805,7 +825,10 @@ export const make: Effect.Effect<MemoryStoreService, never, SqlClient.SqlClient>
       const enabled = yield* isEnabled();
       if (!enabled) return "";
 
-      const candidates = yield* list({ projectId: input.projectId });
+      const candidates = yield* list({
+        projectId: input.projectId,
+        ...(input.memoryMode === undefined ? {} : { memoryMode: input.memoryMode }),
+      });
       if (candidates.length === 0) return "";
 
       const promptKeywords = extractKeywords(input.promptText ?? "");

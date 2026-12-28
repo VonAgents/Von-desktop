@@ -232,6 +232,9 @@ export const make = Effect.gen(function* () {
     title: row.title,
     ...(row.kind === undefined ? {} : { kind: row.kind }),
     ...(row.isDefaultChat ? { isDefaultChat: true } : {}),
+    memoryMode: row.memoryMode,
+    instructions: row.instructions,
+    defaultConnectorIds: row.defaultConnectorIds,
     workspaceRoot: row.workspaceRoot,
     repositoryIdentity: enrichment?.repositoryIdentity ?? null,
     faviconPath: row.faviconPath ?? enrichment?.faviconPath ?? null,
@@ -619,6 +622,11 @@ export const make = Effect.gen(function* () {
           title: input.title,
           ...(input.kind === undefined ? {} : { kind: input.kind }),
           ...(input.isDefaultChat === undefined ? {} : { isDefaultChat: input.isDefaultChat }),
+          ...(input.memoryMode === undefined ? {} : { memoryMode: input.memoryMode }),
+          ...(input.instructions === undefined ? {} : { instructions: input.instructions }),
+          ...(input.defaultConnectorIds === undefined
+            ? {}
+            : { defaultConnectorIds: input.defaultConnectorIds }),
           ...(input.defaultThreadEnvMode === undefined
             ? {}
             : { defaultThreadEnvMode: input.defaultThreadEnvMode }),
@@ -659,6 +667,11 @@ export const make = Effect.gen(function* () {
         commandId: input.commandId,
         projectId: input.projectId,
         ...(input.title === undefined ? {} : { title: input.title }),
+        ...(input.memoryMode === undefined ? {} : { memoryMode: input.memoryMode }),
+        ...(input.instructions === undefined ? {} : { instructions: input.instructions }),
+        ...(input.defaultConnectorIds === undefined
+          ? {}
+          : { defaultConnectorIds: input.defaultConnectorIds }),
         ...(workspaceRoot === previousRoot ? {} : { workspaceRoot }),
         ...(input.defaultModelSelection === undefined
           ? {}

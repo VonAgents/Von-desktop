@@ -3,7 +3,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@von/client-runtime/state/runtime";
-import type { EnvironmentId, ProjectId } from "@von/contracts";
+import type { EnvironmentId, NotebookMemoryMode, ProjectId } from "@von/contracts";
 import { msg } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "../../components/ui/toast";
@@ -18,13 +18,34 @@ function errorMessage(error: unknown): string {
     : m(msg("An error occurred."));
 }
 
+export interface CreateNotebookInputOptions {
+  readonly title: string;
+  readonly memoryMode?: NotebookMemoryMode;
+  readonly instructions?: string | null;
+  readonly defaultConnectorIds?: ReadonlyArray<string>;
+}
+
 /** Creates a notebook folder and project; returns the new project id once loaded in the store. */
 export function useCreateNotebook() {
   const createNotebook = useAtomCommand(projectEnvironment.createNotebook, {
     reportFailure: false,
   });
-  return async (environmentId: EnvironmentId, title: string): Promise<ProjectId | null> => {
-    const result = await createNotebook({ environmentId, input: { title } });
+  return async (
+    environmentId: EnvironmentId,
+    input: string | CreateNotebookInputOptions,
+  ): Promise<ProjectId | null> => {
+    const options = typeof input === "string" ? { title: input } : input;
+    const result = await createNotebook({
+      environmentId,
+      input: {
+        title: options.title,
+        ...(options.memoryMode === undefined ? {} : { memoryMode: options.memoryMode }),
+        ...(options.instructions === undefined ? {} : { instructions: options.instructions }),
+        ...(options.defaultConnectorIds === undefined
+          ? {}
+          : { defaultConnectorIds: [...options.defaultConnectorIds] }),
+      },
+    });
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         toastManager.add(

@@ -2625,6 +2625,9 @@ export const layerWsRpc = (
                                   ...(input.initialMessage.context === undefined
                                     ? {}
                                     : { context: input.initialMessage.context }),
+                                  ...(input.initialMessage.deepThinking === true
+                                    ? { deepThinking: true }
+                                    : {}),
                                 },
                               }),
                           createdBy: "user",

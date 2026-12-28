@@ -487,6 +487,10 @@
       "types": "./src/orchestrationV2Timeline.ts",
       "import": "./src/orchestrationV2Timeline.ts"
     },
+    "./connectorActionPresentation": {
+      "types": "./src/connectorActionPresentation.ts",
+      "import": "./src/connectorActionPresentation.ts"
+    },
     "./deckMcpToolPresentation": {
       "types": "./src/deckMcpToolPresentation.ts",
       "import": "./src/deckMcpToolPresentation.ts"

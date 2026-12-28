@@ -13,6 +13,13 @@ export type { OcDrumProps } from "./OcDrum";
 export { OcInlineSwap } from "./OcInlineSwap";
 export { OcOdometer } from "./OcOdometer";
 export { OcShimmer } from "./OcShimmer";
+export { OcChatDriftDots, OcChatLogoMark } from "./OcChatDriftDots";
+export { OcChatPixelWord } from "./OcChatPixelWord";
+export {
+  getChatThinkingWords,
+  pickInitialChatThinkingWord,
+  pickNextChatThinkingWord,
+} from "./chatThinkingWords";
 export { OcRadarSpinner } from "./OcRadarSpinner";
 export { OcFold } from "./OcFold";
 export { OcNestedRail } from "./OcNestedRail";

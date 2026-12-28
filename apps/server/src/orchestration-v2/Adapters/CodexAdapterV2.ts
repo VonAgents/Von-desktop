@@ -985,7 +985,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
       ? {
           deck_chat_persona: {
             kind: "application" as const,
-            value: CHAT_PERSONA_PREAMBLE,
+            value: `${CHAT_PERSONA_PREAMBLE}\n\nIn Chat mode, never run shell commands, inspect local folders, or browse files on disk. Rely only on inline <attached_file> text blocks, web search/fetch, and connected app tools.`,
           },
         }
       : input.hasT3Mcp === true
@@ -6367,6 +6367,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 payload,
               );
             }
+            if (isChatProjectKind(context.input.projectKind)) {
+              return {
+                decision: "decline",
+              } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
+            }
             // Deck's Full access policy is granular, under which Codex still asks before commands it
             // deems dangerous. Managed-network asks enforce the user's allowlist, so they still ask.
             if (
@@ -6450,6 +6455,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 payload,
               );
             }
+            if (isChatProjectKind(context.input.projectKind)) {
+              return {
+                decision: "decline",
+              } satisfies CodexSchema.FileChangeRequestApprovalResponse;
+            }
             const allowance = sessionAllowance(payload.threadId, context);
             if (allowance.has("file-change")) {
               return {
@@ -6524,6 +6534,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               );
             }
 
+            if (isChatProjectKind(context.input.projectKind)) {
+              return {
+                permissions: {},
+                scope: "turn",
+              } satisfies CodexSchema.PermissionsRequestApprovalResponse;
+            }
             const requestKind = providerRequestKindFromPermissions(payload.permissions);
             const artifacts = yield* buildApprovalRequestArtifacts({
               context,
@@ -6692,6 +6708,15 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 payload,
               );
             }
+            if (isChatProjectKind(context.input.projectKind)) {
+              return {
+                decision: {
+                  denied: {
+                    rejection: "Shell commands are unavailable in Chat mode.",
+                  },
+                },
+              } satisfies CodexSchema.ExecCommandApprovalResponse;
+            }
             const allowance = sessionAllowance(payload.conversationId, context);
             if (allowance.has("command")) {
               return {
@@ -6765,6 +6790,15 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 `No active Codex turn context for apply patch approval thread ${payload.conversationId}.`,
                 payload,
               );
+            }
+            if (isChatProjectKind(context.input.projectKind)) {
+              return {
+                decision: {
+                  denied: {
+                    rejection: "File changes are unavailable in Chat mode.",
+                  },
+                },
+              } satisfies CodexSchema.ApplyPatchApprovalResponse;
             }
             const allowance = sessionAllowance(payload.conversationId, context);
             if (allowance.has("file-change")) {

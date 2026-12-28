@@ -1,5 +1,6 @@
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
+import { summarizeConnectorActionGroup } from "@von/shared/connectorActionPresentation";
 import {
   resolveConnectorToolAppNameForAction,
   type DeckMcpToolSummaryAction,
@@ -1861,6 +1862,17 @@ export function summarizeT3ToolCalls(
       break;
     }
     case "connectors-execute": {
+      const grouped = summarizeConnectorActionGroup(
+        selected.map((call) => ({
+          ...call.input,
+          status: call.outcome === "unfinished" ? "inProgress" : call.outcome,
+        })),
+        done,
+      );
+      if (grouped !== null) {
+        label = grouped;
+        break;
+      }
       const apps = formatConnectorAppList(action, selected, resolve);
       label = apps
         ? done

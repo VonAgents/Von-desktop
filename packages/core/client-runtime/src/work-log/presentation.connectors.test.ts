@@ -46,7 +46,9 @@ describe("connector tool presentation", () => {
       toolLifecycleStatus: "inProgress",
       toolData: { arguments: { connectorId: "gmail", actionSlug: "GMAIL_FETCH_EMAILS" } },
     });
-    expect(resolveWorkEntryToolPresentation(running)?.displayName).toBe("Using Gmail");
+    expect(resolveWorkEntryToolPresentation(running)?.displayName).toBe(
+      "Checking recent Gmail messages",
+    );
 
     const completed = makeEntry({
       id: "2",
@@ -56,7 +58,7 @@ describe("connector tool presentation", () => {
         input: JSON.stringify({ connectorId: "slack", actionSlug: "SLACK_SEND_MESSAGE" }),
       },
     });
-    expect(resolveWorkEntryToolPresentation(completed)?.displayName).toBe("Used Slack");
+    expect(resolveWorkEntryToolPresentation(completed)?.displayName).toBe("Sent Slack message");
 
     const failed = makeEntry({
       id: "3",
@@ -65,7 +67,7 @@ describe("connector tool presentation", () => {
       toolData: { arguments: { actionSlug: "GOOGLECALENDAR_EVENTS_LIST" } },
     });
     expect(resolveWorkEntryToolPresentation(failed)?.displayName).toBe(
-      "Failed to use Google Calendar",
+      "Failed to check Google Calendar events",
     );
 
     const search = makeEntry({
@@ -105,8 +107,10 @@ describe("connector tool presentation", () => {
         },
       },
     });
-    expect(resolveWorkEntryToolPresentation(proxied)?.displayName).toBe("Using Gmail");
-    expect(summarizeToolGroup([proxied]).summary).toBe("Using Gmail");
+    expect(resolveWorkEntryToolPresentation(proxied)?.displayName).toBe(
+      "Checking recent Gmail messages",
+    );
+    expect(summarizeToolGroup([proxied]).summary).toBe("Checking recent Gmail messages");
     expect(
       resolveCopyPresentation("tool_call", {
         name: "connectors_execute",

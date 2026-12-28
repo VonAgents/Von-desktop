@@ -42,6 +42,7 @@ import {
   Undo2Icon,
   LinkIcon,
 } from "lucide-react";
+import { useConversationCapabilities } from "~/chat-side/conversation/ConversationCapabilities";
 import { Button, InlineButton } from "../../ui/button";
 import { FreshSessionRow, ModelSwitchRow } from "./V2LifecycleRow";
 import { useAssetUrlRefresh, useAssetUrls, useAssetUrlState } from "../../../assets/assetUrls";
@@ -303,6 +304,7 @@ function UserMessageContent({ row }: { row: Extract<TimelineRow, { kind: "messag
 function AutomationMessageRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
+  const isNotebook = useConversationCapabilities().kind === "notebook";
   const [expanded, setExpanded] = useState(false);
   const revealRef = findRevealRef(() => setExpanded(true));
   const { text, scheduledTaskId } = resolveUserMessagePresentation(row.message);
@@ -358,17 +360,23 @@ function AutomationMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mess
       {expanded ? (
         <div className="oc-hover-actions flex h-5 w-full max-w-[min(82%,570.5px)] items-center justify-end gap-1 pe-1 text-xs tabular-nums">
           <div className="flex shrink-0 items-center gap-2">
-            <TimelineRowTimestamp
-              createdAt={row.message.createdAt}
-              timestampFormat={ctx.timestampFormat}
-              alwaysVisible
-            />
+            {!isNotebook && (
+              <TimelineRowTimestamp
+                createdAt={row.message.createdAt}
+                timestampFormat={ctx.timestampFormat}
+                alwaysVisible
+              />
+            )}
             <div className="flex items-center gap-0.5">
               {typeof revertTurnCount === "number" && (
-                <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
+                <RevertUserMessageButton
+                  turnCount={revertTurnCount}
+                  messageId={row.message.id}
+                  muted={isNotebook}
+                />
               )}
               <MessageCopyButton text={text} variant="ghost" />
-              {promptLink !== null && (
+              {!isNotebook && promptLink !== null && (
                 <MessageCopyButton
                   text={promptLink}
                   label={gt("Copy prompt link")}
@@ -455,6 +463,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
   const m = useMessages();
+  const isNotebook = useConversationCapabilities().kind === "notebook";
   const { onImageExpand, onFileOpen } = ctx;
   const coarsePointer = useMediaQuery({ pointer: "coarse" });
   // A linked environment's agent sent it from a thread there.
@@ -853,24 +862,27 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           <T>Open thread</T>
         </InlineButton>
       ) : null}
-      <SharedTooltipTrigger
-        render={<p className="text-muted-foreground text-xs tabular-nums" />}
-        label={formatChatTimestampTooltip(row.message.createdAt, ctx.timestampFormat, m)}
-      >
-        {formatDayAwareTimestamp(
-          row.message.createdAt,
-          ctx.timestampFormat,
-          undefined,
-          undefined,
-          m,
-        )}
-      </SharedTooltipTrigger>
+      {!isNotebook && (
+        <SharedTooltipTrigger
+          render={<p className="text-muted-foreground text-xs tabular-nums" />}
+          label={formatChatTimestampTooltip(row.message.createdAt, ctx.timestampFormat, m)}
+        >
+          {formatDayAwareTimestamp(
+            row.message.createdAt,
+            ctx.timestampFormat,
+            undefined,
+            undefined,
+            m,
+          )}
+        </SharedTooltipTrigger>
+      )}
       <div className={cn("flex items-center gap-0.5", floatActions && "flex-wrap justify-end")}>
         {typeof revertTurnCount === "number" && (
           <RevertUserMessageButton
             turnCount={revertTurnCount}
             messageId={row.message.id}
             isLatestUser={isLatestUser}
+            muted={isNotebook}
           />
         )}
         {copyText && (
@@ -886,7 +898,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
             variant="ghost"
           />
         )}
-        {promptLink !== null && (
+        {!isNotebook && promptLink !== null && (
           <MessageCopyButton
             text={promptLink}
             label={gt("Copy prompt link")}
@@ -1182,10 +1194,12 @@ function RevertUserMessageButton({
   turnCount,
   messageId,
   isLatestUser = false,
+  muted = false,
 }: {
   turnCount: number;
   messageId: MessageId;
   isLatestUser?: boolean;
+  muted?: boolean;
 }) {
   const ctx = use(TimelineRowCtx);
   const activity = use(TimelineRowActivityCtx);
@@ -1198,7 +1212,7 @@ function RevertUserMessageButton({
         <Button
           type="button"
           size="icon-xs"
-          variant="ghost"
+          variant={muted ? "ghost-muted" : "ghost"}
           disabled={activity.isRevertingCheckpoint || activity.isWorking}
           onClick={() =>
             ctx.onRevertToTurnCount(turnCount, messageId, { restoreFiles: false, isLatestUser })

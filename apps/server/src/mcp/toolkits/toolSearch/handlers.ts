@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
 
+import { CHAT_DEEP_THINKING_MCP_CAPABILITY } from "../../chatToolPolicy.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as McpToolExposure from "../../McpToolExposure.ts";
@@ -18,6 +19,7 @@ export const layer = McpToolAccess.toLayer(ToolSearchToolkit, {
         tools: yield* exposure.search(scope.thread.providerSessionId, query, {
           mode: scope.toolExposure,
           projectKind: scope.projectKind,
+          deepThinking: scope.capabilities.has(CHAT_DEEP_THINKING_MCP_CAPABILITY),
         }),
       };
     }),

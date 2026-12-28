@@ -10,6 +10,7 @@ import {
   type ThreadId,
 } from "@von/contracts";
 import type { ToolCallVisibility } from "@von/contracts/settings";
+import { formatConnectorActionPresentation } from "@von/shared/connectorActionPresentation";
 import {
   resolveConnectorToolAppNameForAction,
   resolveConnectorToolLogoUrl,
@@ -200,6 +201,14 @@ function resolveConnectorActionLabel(
   const app = resolveConnectorToolAppNameForAction(action, input);
   if (app === null) return undefined;
   if (action === "connectors-execute") {
+    const detailed = formatConnectorActionPresentation(input);
+    if (detailed !== null) {
+      return statusKey === "completed"
+        ? detailed.completed
+        : statusKey === "failed" || statusKey === "declined" || statusKey === "stopped"
+          ? detailed.failed
+          : detailed.inProgress;
+    }
     return resolve(
       msg(
         "{status, select, inProgress {Using {app}} completed {Used {app}} failed {Failed to use {app}} declined {Declined to use {app}} stopped {Stopped using {app}} other {Using {app}}}",
@@ -248,7 +257,7 @@ function resolveT3McpToolPresentation(
   const connectorLabel = resolveConnectorActionLabel(
     definition.summaryAction,
     statusKey,
-    rawInput ?? input,
+    rawInput ?? input ?? payload?.arguments ?? payload?.input ?? payload?.rawInput,
     resolve,
   );
   if (connectorLabel !== undefined) {

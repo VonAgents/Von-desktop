@@ -1,5 +1,8 @@
 import type { NotebookKind } from "@von/contracts";
-import { CHAT_MODE_SYSTEM_PROMPT } from "@von/provider-core/server/orchestrationInstructions";
+import {
+  CHAT_MODE_SYSTEM_PROMPT,
+  DEEP_THINKING_CHAT_PROMPT,
+} from "@von/provider-core/server/orchestrationInstructions";
 
 /**
  * Mode-aware persona instructions for Chat ("chat" projects / notebooks) vs Code ("code" projects).
@@ -49,6 +52,7 @@ export function buildTurnPromptPreamble(input: {
   readonly projectKind: NotebookKind | null | undefined;
   readonly isSlashCommand?: boolean;
   readonly isSystemMessage?: boolean;
+  readonly deepThinking?: boolean;
 }): string {
   if (
     !isChatProjectKind(input.projectKind) ||
@@ -57,5 +61,9 @@ export function buildTurnPromptPreamble(input: {
   ) {
     return "";
   }
-  return `<conversation_persona>\n${CHAT_PERSONA_PREAMBLE}\n</conversation_persona>`;
+  const body =
+    input.deepThinking === true
+      ? `${CHAT_PERSONA_PREAMBLE}\n\n${DEEP_THINKING_CHAT_PROMPT}`
+      : CHAT_PERSONA_PREAMBLE;
+  return `<conversation_persona>\n${body}\n</conversation_persona>`;
 }

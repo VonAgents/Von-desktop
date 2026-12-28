@@ -1,6 +1,7 @@
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
   type AntigravityAuthMethod,
+  type NotebookKind,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   type ProviderSendTurnInput,
@@ -32,6 +33,7 @@ import {
 import type { AcpSessionModeState } from "@von/provider-acp/server/runtimeModel";
 import { DECK_MCP_TOOL_NAMES } from "@von/shared/deckMcpToolPresentation";
 import packageJson from "../../../package.json" with { type: "json" };
+import { CHAT_DEEP_THINKING_ALLOWED_MCP_TOOLS } from "../../mcp/chatToolPolicy.ts";
 import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
 import { normalizeAntigravitySessionUpdate } from "./AntigravityProtocol.ts";
 
@@ -189,18 +191,21 @@ const ANTIGRAVITY_DECK_MCP_TITLE = /^Run mcp_deck-code_(?<tool>[A-Za-z0-9_]+)\??
 // rawInput is the tool's own arguments.
 const ANTIGRAVITY_PROXIED_MCP_TITLE = /^MCP Tool (?<tool>[A-Za-z0-9_]+)\??$/;
 
+const isKnownAntigravityDeckTool = (tool: string): boolean =>
+  DECK_MCP_TOOL_NAMES.has(tool) || CHAT_DEEP_THINKING_ALLOWED_MCP_TOOLS.has(tool);
+
 const isAntigravityT3McpTool = (
   tool: string,
   toolArgs: Record<string, unknown> | undefined,
 ): boolean => {
-  if (DECK_MCP_TOOL_NAMES.has(tool) || tool === TOOL_SEARCH) return true;
+  if (isKnownAntigravityDeckTool(tool) || tool === TOOL_SEARCH) return true;
   if (tool !== TOOL_CALL) return false;
   const target = typeof toolArgs?.name === "string" ? toolArgs.name.trim() : "";
   return (
     target.length > 0 &&
     target !== TOOL_CALL &&
     target !== TOOL_SEARCH &&
-    DECK_MCP_TOOL_NAMES.has(target)
+    isKnownAntigravityDeckTool(target)
   );
 };
 
@@ -220,10 +225,49 @@ function isAntigravityT3McpRequest(request: EffectAcpSchema.RequestPermissionReq
   return tool !== undefined && isAntigravityT3McpTool(tool, rawInput);
 }
 
+const ANTIGRAVITY_CHAT_DENIED_TOOL_PATTERN =
+  /\b(?:read_file|run_command|grep_search|find_by_name|list_dir|write_to_file|edit_file|replace_file_content|multi_replace_file_content|bash|shell|terminal|command)\b/i;
+
+function isAntigravityChatDeniedRequest(
+  request: EffectAcpSchema.RequestPermissionRequest,
+): boolean {
+  if (isAntigravityT3McpRequest(request)) return false;
+  const kind = request.toolCall.kind;
+  if (
+    kind === "read" ||
+    kind === "edit" ||
+    kind === "delete" ||
+    kind === "move" ||
+    kind === "execute" ||
+    kind === "search"
+  ) {
+    return true;
+  }
+  const title = request.toolCall.title ?? "";
+  if (ANTIGRAVITY_CHAT_DENIED_TOOL_PATTERN.test(title)) return true;
+  const rawInput = unknownRecord(request.toolCall.rawInput);
+  if (
+    rawInput !== undefined &&
+    (typeof rawInput.CommandLine === "string" ||
+      typeof rawInput.command === "string" ||
+      typeof rawInput.Path === "string" ||
+      typeof rawInput.file_path === "string" ||
+      typeof rawInput.TargetFile === "string" ||
+      typeof rawInput.AbsolutePath === "string")
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function antigravityPermissionDisposition(
   policy: AcpRuntimePolicy,
   request: EffectAcpSchema.RequestPermissionRequest,
+  projectKind?: NotebookKind,
 ) {
+  if (projectKind === "chat" && isAntigravityChatDeniedRequest(request)) {
+    return "deny";
+  }
   const disposition = acpPermissionDisposition(policy, request);
   if (disposition === "deny") return "deny";
   // Deck authorizes its own MCP server, so Auto and Auto-accept edits run it unasked, as Claude does.

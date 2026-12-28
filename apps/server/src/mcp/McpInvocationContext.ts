@@ -28,6 +28,7 @@ const ALL_MCP_CAPABILITIES = [
   "issues",
   "background-wait",
   "chat-mode",
+  "chat-deep-thinking",
 ] as const;
 export type McpCapability = (typeof ALL_MCP_CAPABILITIES)[number];
 

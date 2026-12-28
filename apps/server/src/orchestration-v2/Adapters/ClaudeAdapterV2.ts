@@ -235,9 +235,11 @@ import { buildRuntimeInstructions } from "@von/provider-core/server/runtimeInstr
 import type { NotebookKind } from "@von/contracts";
 import {
   CLAUDE_CHAT_BUILT_IN_TOOLS,
+  CLAUDE_CHAT_DEEP_THINKING_MCP_ALLOWED_TOOLS,
   CLAUDE_CHAT_DISALLOWED_TOOLS,
   CLAUDE_CHAT_MCP_ALLOWED_TOOLS,
   isChatMcpSession,
+  isDeepThinkingChatMcpSession,
 } from "../../mcp/chatToolPolicy.ts";
 import { buildTurnSystemPrompt, isChatProjectKind } from "../chatPersona.ts";
 import {
@@ -2664,6 +2666,34 @@ export function makeClaudeQueryOptions(input: {
   const effectiveDisallowedTools = isChatMode
     ? Array.from(new Set([...(input.disallowedTools ?? []), ...CLAUDE_CHAT_DISALLOWED_TOOLS]))
     : input.disallowedTools;
+  const effectiveAllowedTools =
+    input.allowedTools === undefined
+      ? undefined
+      : isChatMode
+        ? input.allowedTools.filter(
+            (tool) =>
+              tool === "WebSearch" ||
+              tool === "WebFetch" ||
+              tool === "AskUserQuestion" ||
+              tool === "ToolSearch" ||
+              tool.startsWith("mcp__deck-code__"),
+          )
+        : input.allowedTools;
+  const effectiveExtraArgs = isChatMode
+    ? Object.fromEntries(
+        Object.entries(extraArgs).filter(
+          ([key]) =>
+            key !== "tools" &&
+            key !== "allowedTools" &&
+            key !== "allowed-tools" &&
+            key !== "disallowedTools" &&
+            key !== "disallowed-tools" &&
+            key !== "permissionMode" &&
+            key !== "mcp-config" &&
+            key !== "strict-mcp-config",
+        ),
+      )
+    : extraArgs;
   const selectionSettings =
     Object.keys(compiledSelection.settings).length === 0
       ? undefined
@@ -2722,11 +2752,14 @@ export function makeClaudeQueryOptions(input: {
     // Deck names threads; a supplied title skips Claude's redundant naming request.
     ...(input.title === undefined ? {} : { title: input.title }),
     tools: claudeAgentSdkQueryToolsForSdk(selectedTools),
-    permissionMode:
-      (launchArgPermissionMode as PermissionMode | null | undefined) ??
-      (launchArgSkipPermissions === null || launchArgSkipPermissions === "true"
-        ? "bypassPermissions"
-        : (input.permissionMode ?? "default")),
+    permissionMode: isChatMode
+      ? input.permissionMode === "plan"
+        ? "plan"
+        : "default"
+      : ((launchArgPermissionMode as PermissionMode | null | undefined) ??
+        (launchArgSkipPermissions === null || launchArgSkipPermissions === "true"
+          ? "bypassPermissions"
+          : (input.permissionMode ?? "default"))),
     includePartialMessages: true,
     promptSuggestions: input.promptSuggestions === true,
     ...(compiledSelection.effort === undefined
@@ -2736,12 +2769,12 @@ export function makeClaudeQueryOptions(input: {
         }),
     ...threadIdentity,
     ...(input.resumeSessionAt === undefined ? {} : { resumeSessionAt: input.resumeSessionAt }),
-    ...(input.allowedTools === undefined ? {} : { allowedTools: [...input.allowedTools] }),
+    ...(effectiveAllowedTools === undefined ? {} : { allowedTools: [...effectiveAllowedTools] }),
     ...(effectiveDisallowedTools === undefined
       ? {}
       : { disallowedTools: [...effectiveDisallowedTools] }),
     ...(input.canUseTool === undefined ? {} : { canUseTool: input.canUseTool }),
-    ...(input.allowDangerouslySkipPermissions === true
+    ...(!isChatMode && input.allowDangerouslySkipPermissions === true
       ? { allowDangerouslySkipPermissions: true }
       : {}),
     ...(requestThinkingSummaries
@@ -2807,7 +2840,7 @@ export function makeClaudeQueryOptions(input: {
     ...(pluginDirectories.length === 0
       ? {}
       : { plugins: pluginDirectories.map((path) => ({ type: "local" as const, path })) }),
-    ...(Object.keys(extraArgs).length === 0 ? {} : { extraArgs }),
+    ...(Object.keys(effectiveExtraArgs).length === 0 ? {} : { extraArgs: effectiveExtraArgs }),
   };
   const additionalDirectories = [
     ...(input.cwd === null ? [] : [input.cwd]),
@@ -2947,11 +2980,13 @@ export function claudeMcpQueryOverrides(input: {
   if (session === undefined) {
     return input.allowedTools === undefined ? {} : { allowedTools: input.allowedTools };
   }
-  const mcpAllowedTools = isChatMcpSession(session)
-    ? CLAUDE_CHAT_MCP_ALLOWED_TOOLS
-    : input.readOnlySandbox
-      ? CLAUDE_READ_ONLY_DECK_MCP_ALLOWED_TOOLS
-      : [CLAUDE_DECK_MCP_TOOL_WILDCARD];
+  const mcpAllowedTools = isDeepThinkingChatMcpSession(session)
+    ? CLAUDE_CHAT_DEEP_THINKING_MCP_ALLOWED_TOOLS
+    : isChatMcpSession(session)
+      ? CLAUDE_CHAT_MCP_ALLOWED_TOOLS
+      : input.readOnlySandbox
+        ? CLAUDE_READ_ONLY_DECK_MCP_ALLOWED_TOOLS
+        : [CLAUDE_DECK_MCP_TOOL_WILDCARD];
   return {
     allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
     mcpServers: {
@@ -13466,6 +13501,22 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 parentToolUseId: null,
               });
             }
+          }
+
+          if (
+            isChatProjectKind(context.input.projectKind) &&
+            toolName !== "WebSearch" &&
+            toolName !== "WebFetch" &&
+            toolName !== "AskUserQuestion" &&
+            toolName !== "ToolSearch" &&
+            !toolName.startsWith("mcp__deck-code__")
+          ) {
+            return {
+              behavior: "deny",
+              message:
+                "This tool is unavailable in Chat mode. Only conversation, web search/fetch, attached file text blocks, and connected app tools are permitted.",
+              toolUseID: callbackOptions.toolUseID,
+            } satisfies PermissionResult;
           }
 
           if (toolName === "AskUserQuestion") {

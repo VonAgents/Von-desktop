@@ -1,8 +1,15 @@
-import { OrchestratorMcpFailure } from "@von/contracts";
+import {
+  DEEP_THINKING_DEFAULT_MAX_MINUTES,
+  DEEP_THINKING_MAX_MINUTES,
+  DEEP_THINKING_MIN_MINUTES,
+  OrchestratorMcpFailure,
+} from "@von/contracts";
 import * as Effect from "effect/Effect";
 
 import { readFullPage } from "../../../research/pageReader.ts";
 import * as ResearchService from "../../../research/ResearchService.ts";
+import { CHAT_DEEP_THINKING_MCP_CAPABILITY } from "../../chatToolPolicy.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { loadCaller } from "../../threadAccess.ts";
 import { ResearchToolkit } from "./tools.ts";
@@ -28,6 +35,18 @@ const handlers = {
               new OrchestratorMcpFailure({ code: "orchestration_error", message: err.message }),
           ),
         );
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const isChatDeepThinking =
+        scope.projectKind === "chat" && scope.capabilities.has(CHAT_DEEP_THINKING_MCP_CAPABILITY);
+      const effectiveMaxMinutes = isChatDeepThinking
+        ? Math.min(
+            DEEP_THINKING_MAX_MINUTES,
+            Math.max(
+              DEEP_THINKING_MIN_MINUTES,
+              input.maxMinutes ?? DEEP_THINKING_DEFAULT_MAX_MINUTES,
+            ),
+          )
+        : input.maxMinutes;
       return yield* research
         .executeResearch({
           threadId: caller.id,
@@ -37,7 +56,7 @@ const handlers = {
           depth,
           scope: input.scope ?? "web",
           ...(input.folderPath ? { folderPath: input.folderPath } : {}),
-          ...(input.maxMinutes !== undefined ? { maxMinutes: input.maxMinutes } : {}),
+          ...(effectiveMaxMinutes !== undefined ? { maxMinutes: effectiveMaxMinutes } : {}),
           ...(input.resumeRunId ? { resumeRunId: input.resumeRunId } : {}),
         })
         .pipe(

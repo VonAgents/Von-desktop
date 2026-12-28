@@ -9,7 +9,10 @@ import { useAtomValue } from "@effect/atom-react";
 import { useRef, useState } from "react";
 
 import { useChatSideMode } from "~/chat-side/mode/useChatSideMode";
-import { NewNotebookDialog } from "~/chat-side/notebooks/NewNotebookDialog";
+import {
+  NewNotebookDialog,
+  type NewNotebookOptions,
+} from "~/chat-side/notebooks/NewNotebookDialog";
 import { useCreateNotebook } from "~/chat-side/notebooks/useCreateNotebook";
 import { contextMenuSourceOf } from "~/utils/contextMenuSource";
 import { shortcutLabelForCommand } from "~/utils/keybindings";
@@ -431,12 +434,12 @@ export function DraftHeroHeadline({
     );
   }
 
-  const handleCreateNotebook = async (title: string) => {
+  const handleCreateNotebook = async (options: NewNotebookOptions) => {
     const environmentId =
       activeProjectRef?.environmentId ?? projectGroups[0]?.environmentId ?? primaryEnvironmentId;
     if (environmentId === undefined || environmentId === null) return;
     setNewNotebookPending(true);
-    const projectId = await createNotebook(environmentId, title);
+    const projectId = await createNotebook(environmentId, options);
     setNewNotebookPending(false);
     if (projectId === null) return;
     setNewNotebookOpen(false);
@@ -478,8 +481,14 @@ export function DraftHeroHeadline({
       {newNotebookOpen ? (
         <NewNotebookDialog
           pending={newNotebookPending}
-          onCreate={(title) => {
-            void handleCreateNotebook(title);
+          environmentId={
+            activeProjectRef?.environmentId ??
+            projectGroups[0]?.environmentId ??
+            primaryEnvironmentId ??
+            null
+          }
+          onCreate={(options) => {
+            void handleCreateNotebook(options);
           }}
           onOpenChange={setNewNotebookOpen}
         />

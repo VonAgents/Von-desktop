@@ -10,7 +10,7 @@ import { HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import { CHAT_MODE_MCP_CAPABILITY } from "./chatToolPolicy.ts";
+import { CHAT_DEEP_THINKING_MCP_CAPABILITY, CHAT_MODE_MCP_CAPABILITY } from "./chatToolPolicy.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpProviderSession from "@von/provider-core/server/mcpSession";
 import { routineSpan } from "@von/shared/observability";
@@ -131,7 +131,12 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       const isChatMode = request.projectKind === "chat";
       const browserToolsAvailable = isChatMode ? false : (request.browserToolsAvailable ?? true);
       const capabilities = isChatMode
-        ? new Set<McpInvocationContext.McpCapability>([CHAT_MODE_MCP_CAPABILITY])
+        ? new Set<McpInvocationContext.McpCapability>([
+            CHAT_MODE_MCP_CAPABILITY,
+            ...(request.capabilities?.has(CHAT_DEEP_THINKING_MCP_CAPABILITY)
+              ? ([CHAT_DEEP_THINKING_MCP_CAPABILITY] as const)
+              : []),
+          ])
         : new Set<McpInvocationContext.McpCapability>([
             "orchestration",
             "worktree",

@@ -56,7 +56,10 @@ import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.
 import * as ProjectService from "../project/ProjectService.ts";
 import * as McpProviderSessions from "@von/provider-core/server/McpProviderSessions";
 import * as ServerSettings from "../runtime/serverSettings.ts";
-import { mcpCapabilitiesForProjectKind } from "../mcp/chatToolPolicy.ts";
+import {
+  CHAT_DEEP_THINKING_MCP_CAPABILITY,
+  mcpCapabilitiesForProjectKind,
+} from "../mcp/chatToolPolicy.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import { normalizeProjectKind } from "./chatPersona.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
@@ -644,11 +647,28 @@ export const layerWithOptions = (
                   Effect.map((adapter) => adapter.tools.supportsBackgroundWait === true),
                   Effect.option,
                 );
+                const effectiveDeepThinking =
+                  projectKind === "chat"
+                    ? yield* projectionStore.getThreadRecords(threadId, ["runs"]).pipe(
+                        Effect.map((records) => {
+                          const active = records.runs.findLast(
+                            (run) =>
+                              run.status === "preparing" ||
+                              run.status === "starting" ||
+                              run.status === "running" ||
+                              run.status === "waiting",
+                          );
+                          return (active ?? records.runs.at(-1))?.deepThinking === true;
+                        }),
+                        Effect.orElseSucceed(() => false),
+                      )
+                    : false;
                 const effectiveBrowserTools =
                   projectKind === "chat" ? false : browserToolsAvailable;
                 const effectiveDeviceTools = projectKind === "chat" ? false : deviceToolsAvailable;
                 const capabilities = mcpCapabilitiesForProjectKind({
                   projectKind,
+                  deepThinking: effectiveDeepThinking,
                   browserToolsAvailable: effectiveBrowserTools,
                   deviceToolsAvailable: effectiveDeviceTools,
                   supportsBackgroundWait: Option.getOrElse(backgroundWait, () => false),
@@ -677,6 +697,8 @@ export const layerWithOptions = (
                     resolved.thread.threadId === threadId &&
                     resolved.thread.providerInstanceId === providerInstanceId &&
                     normalizeProjectKind(resolved.projectKind) === projectKind &&
+                    resolved.capabilities.has(CHAT_DEEP_THINKING_MCP_CAPABILITY) ===
+                      effectiveDeepThinking &&
                     resolved.capabilities.has("preview") === effectiveBrowserTools &&
                     resolved.capabilities.has("device") === effectiveDeviceTools &&
                     // A failed capability read cannot tell that the live credential is wrong.

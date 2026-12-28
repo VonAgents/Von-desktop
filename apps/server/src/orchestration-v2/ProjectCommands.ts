@@ -4,6 +4,7 @@ import {
   MAX_SCRIPT_ID_LENGTH,
   type ModelSelection,
   type NotebookKind,
+  type NotebookMemoryMode,
   type ProjectIconOverride,
   ProjectId,
   type ProjectScript,
@@ -27,6 +28,9 @@ export interface ProjectCreateCommand {
   readonly kind?: NotebookKind;
   /** Marks the profile's single default chat container. */
   readonly isDefaultChat?: boolean;
+  readonly memoryMode?: NotebookMemoryMode;
+  readonly instructions?: string | null;
+  readonly defaultConnectorIds?: ReadonlyArray<string>;
   readonly defaultThreadEnvMode?: ThreadEnvMode | null;
   readonly workspaceRoot: string;
   readonly scripts?: ReadonlyArray<ProjectScript>;
@@ -38,6 +42,9 @@ export interface ProjectMetaUpdateCommand {
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
   readonly title?: string;
+  readonly memoryMode?: NotebookMemoryMode;
+  readonly instructions?: string | null;
+  readonly defaultConnectorIds?: ReadonlyArray<string>;
   readonly workspaceRoot?: string;
   readonly defaultModelSelection?: ModelSelection | null;
   readonly defaultThreadEnvMode?: ThreadEnvMode | null;
@@ -169,6 +176,11 @@ export function planProjectCommand(input: {
           title: command.title,
           ...(command.kind === undefined ? {} : { kind: command.kind }),
           ...(command.isDefaultChat === undefined ? {} : { isDefaultChat: command.isDefaultChat }),
+          ...(command.memoryMode === undefined ? {} : { memoryMode: command.memoryMode }),
+          ...(command.instructions === undefined ? {} : { instructions: command.instructions }),
+          ...(command.defaultConnectorIds === undefined
+            ? {}
+            : { defaultConnectorIds: [...command.defaultConnectorIds] }),
           ...(command.defaultThreadEnvMode === undefined
             ? {}
             : { defaultThreadEnvMode: command.defaultThreadEnvMode }),
@@ -224,6 +236,11 @@ export function planProjectCommand(input: {
         payload: {
           projectId: command.projectId,
           ...(command.title === undefined ? {} : { title: command.title }),
+          ...(command.memoryMode === undefined ? {} : { memoryMode: command.memoryMode }),
+          ...(command.instructions === undefined ? {} : { instructions: command.instructions }),
+          ...(command.defaultConnectorIds === undefined
+            ? {}
+            : { defaultConnectorIds: [...command.defaultConnectorIds] }),
           ...(command.workspaceRoot === undefined ? {} : { workspaceRoot: command.workspaceRoot }),
           ...(command.defaultModelSelection === undefined
             ? {}

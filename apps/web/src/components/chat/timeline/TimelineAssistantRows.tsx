@@ -26,6 +26,7 @@ import { readThreadTurnItems } from "../../../state/entities";
 import { useV2ItemSupport } from "../../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
+import { useConversationCapabilities } from "~/chat-side/conversation/ConversationCapabilities";
 import { SharedTooltipTrigger } from "../../ui/shared-tooltip";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
@@ -225,11 +226,12 @@ function AssistantMessageMeta({
 }) {
   const ctx = use(TimelineRowCtx);
   const m = useMessages();
+  const isNotebook = useConversationCapabilities().kind === "notebook";
 
   const hasActions =
     (showCopyButton && !copyStreaming && Boolean(message.text?.trim())) ||
-    projectedItem?.item.type === "assistant_message" ||
-    (!message.streaming && Boolean(projectedItem));
+    (!isNotebook && projectedItem?.item.type === "assistant_message") ||
+    (!isNotebook && !message.streaming && Boolean(projectedItem));
 
   return (
     <div
@@ -249,14 +251,14 @@ function AssistantMessageMeta({
           showCopyButton={showCopyButton}
           streaming={copyStreaming}
         />
-        {projectedItem?.item.type === "assistant_message" ? (
+        {!isNotebook && projectedItem?.item.type === "assistant_message" ? (
           <AssistantForkButton projectedItem={projectedItem} />
         ) : null}
-        {!message.streaming && projectedItem ? (
+        {!isNotebook && !message.streaming && projectedItem ? (
           <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
         ) : null}
       </div>
-      {!message.streaming && (
+      {!isNotebook && !message.streaming && (
         <>
           {hasActions ? (
             <span aria-hidden className="oc-text-faint">

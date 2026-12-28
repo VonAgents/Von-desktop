@@ -517,11 +517,11 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   const questionHeading = workEntry.questionAnswer
     ? getQuestionTextPreview(workEntry.questionAnswer)
     : "";
+  const reasoningLabel =
+    workEntry.toolLifecycleStatus === "inProgress" ? gt("Thinking") : gt("Thought");
   const previewText =
-    isReasoning && expanded
-      ? workEntry.toolLifecycleStatus === "inProgress"
-        ? gt("Thinking")
-        : gt("Thought")
+    isReasoning && (expanded || conversation.plainDocumentRows)
+      ? reasoningLabel
       : questionHeading || (displayLabel ?? workEntryDisplayLabel(workEntry, workspaceRoot, m));
   const answerPreview =
     workEntry.questionAnswer && hasQuestionAnswer(workEntry.questionAnswer)
@@ -606,7 +606,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       : workEntry.projectedItem === undefined
         ? canExpand
         : isReasoning
-          ? Boolean(workEntry.detail?.trim())
+          ? !conversation.plainDocumentRows && Boolean(workEntry.detail?.trim())
           : Boolean(
               viewedImage ||
               workEntry.questionAnswer ||
@@ -711,7 +711,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                 headingClass,
               )}
             >
-              {isReasoning && !expanded ? (
+              {isReasoning && !expanded && !conversation.plainDocumentRows ? (
                 workEntry.toolLifecycleStatus === "inProgress" && !workEntry.detail?.trim() ? (
                   <OcShimmer text={gt("Thinking")} speedPxS={OC_TIMING.SHIMMER_SPEED_PX_S} />
                 ) : (
@@ -841,8 +841,8 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           <QuestionAnswerHistory answer={workEntry.questionAnswer} />
         ) : null}
       </SmoothDisclosure>
-      <SmoothDisclosure open={expanded && isReasoning}>
-        {isReasoning ? (
+      <SmoothDisclosure open={expanded && isReasoning && !conversation.plainDocumentRows}>
+        {isReasoning && !conversation.plainDocumentRows ? (
           <WorkLogDetails
             followLive={workEntry.toolLifecycleStatus === "inProgress"}
             animate={false}

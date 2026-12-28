@@ -4,6 +4,7 @@ import type { TimelineEntry } from "../../../utils/session-logic";
 import type { WorkLogEntry } from "../../../utils/session-logic";
 import {
   compactLiteralCommand,
+  deriveChatActivityTitle,
   deriveMessagesTimelineRows,
   fileBaseName,
   liveWorkEntryLabel,
@@ -306,5 +307,170 @@ describe("literal working labels", () => {
       expect(toggle.summary).not.toContain("pnpm test");
       expect(toggle.hiddenCount).toBe(2);
     }
+  });
+});
+
+describe("Chat activity titles and hidden reasoning", () => {
+  const createdAt = "2026-12-28T12:00:00.000Z";
+  const reasoningEntry: WorkLogEntry = {
+    id: "reasoning-1",
+    createdAt,
+    label: "Great, arc and NPS worked. We need answer research Appalachian Mountains.",
+    detail: "Great, arc and NPS worked.\nWe need answer research Appalachian Mountains.",
+    tone: "thinking",
+    itemType: "reasoning",
+    toolLifecycleStatus: "inProgress",
+    runId,
+  };
+  const webSearchEntry: WorkLogEntry = {
+    id: "web-1",
+    createdAt: "2026-12-28T12:00:01.000Z",
+    label: "Web search",
+    tone: "tool",
+    itemType: "web_search",
+    toolTitle: "Appalachian geology",
+    toolLifecycleStatus: "inProgress",
+    runId,
+  };
+
+  it("derives Chat activity titles from curated actions, never raw reasoning prose", () => {
+    const fallback = deriveChatActivityTitle({
+      entries: [reasoningEntry],
+      userPrompt: "Research the Appalachian Mountains",
+      active: true,
+    });
+    expect(fallback).toBe('Working on "Research the Appalachian Mountains"');
+    expect(fallback).not.toContain("Great, arc and NPS worked");
+
+    const withWeb = deriveChatActivityTitle({
+      entries: [reasoningEntry, webSearchEntry],
+      userPrompt: "Research the Appalachian Mountains",
+      active: true,
+    });
+    expect(withWeb).toBe("Searching the web for Appalachian geology");
+    expect(withWeb).not.toContain("Great, arc and NPS worked");
+  });
+
+  it("hides reasoning rows from Chat timelines", () => {
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: [
+        userMessageEntry("user-1", createdAt),
+        { id: "think-1", kind: "work", createdAt, entry: reasoningEntry },
+        workToolEntry("tool-1", "2026-12-28T12:00:02.000Z", "node check-imports.cjs"),
+      ],
+      latestRun: {
+        runId,
+        status: "completed",
+        startedAt: createdAt,
+        completedAt: "2026-12-28T12:00:03.000Z",
+      },
+      isWorking: false,
+      plainDocumentRows: true,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    expect(JSON.stringify(rows)).not.toContain("Great, arc and NPS worked");
+    expect(JSON.stringify(rows)).not.toContain("We need answer research Appalachian Mountains");
+    expect(
+      rows.some(
+        (row) =>
+          row.kind === "work" && row.groupedEntries.some((entry) => entry.itemType === "reasoning"),
+      ),
+    ).toBe(false);
+    expect(rows.some((row) => row.kind === "message")).toBe(true);
+  });
+
+  it("uses curated active Chat labels instead of active reasoning", () => {
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: [
+        userMessageEntry("user-1", createdAt),
+        { id: "think-1", kind: "work", createdAt, entry: reasoningEntry },
+        { id: "web-1", kind: "work", createdAt: "2026-12-28T12:00:01.000Z", entry: webSearchEntry },
+      ],
+      latestRun: {
+        runId,
+        status: "running",
+        startedAt: createdAt,
+        completedAt: null,
+      },
+      isWorking: true,
+      plainDocumentRows: true,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    const liveRow = rows.find((row) => row.kind === "work-live");
+    expect(liveRow?.kind).toBe("work-live");
+    if (liveRow?.kind === "work-live") {
+      expect(liveRow.displayLabel).toBe("Searching the web for Appalachian geology");
+      expect(liveRow.displayLabel).not.toContain("Great, arc and NPS worked");
+    }
+  });
+
+  it("hides the top thinking and live work rows once the assistant starts replying in Chat", () => {
+    const streamingRows = deriveMessagesTimelineRows({
+      timelineEntries: [
+        userMessageEntry("user-1", createdAt),
+        { id: "web-1", kind: "work", createdAt: "2026-12-28T12:00:01.000Z", entry: webSearchEntry },
+        {
+          id: "assistant-1",
+          kind: "message",
+          createdAt: "2026-12-28T12:00:02.000Z",
+          message: {
+            id: MessageId.make("assistant-1"),
+            role: "assistant",
+            text: "Here is what I found so far.",
+            createdAt: "2026-12-28T12:00:02.000Z",
+            updatedAt: "2026-12-28T12:00:02.000Z",
+            streaming: true,
+            runId,
+          },
+        },
+      ],
+      latestRun: {
+        runId,
+        status: "running",
+        startedAt: createdAt,
+        completedAt: null,
+      },
+      isWorking: true,
+      plainDocumentRows: true,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    expect(streamingRows.some((row) => row.kind === "thinking")).toBe(false);
+    expect(streamingRows.some((row) => row.kind === "work-live" && row.active)).toBe(false);
+
+    const midTurnReplyRows = deriveMessagesTimelineRows({
+      timelineEntries: [
+        userMessageEntry("user-1", createdAt),
+        { id: "web-1", kind: "work", createdAt: "2026-12-28T12:00:01.000Z", entry: webSearchEntry },
+        {
+          id: "assistant-1",
+          kind: "message",
+          createdAt: "2026-12-28T12:00:02.000Z",
+          message: {
+            id: MessageId.make("assistant-1"),
+            role: "assistant",
+            text: "I am researching the Appalachian Mountains now.",
+            createdAt: "2026-12-28T12:00:02.000Z",
+            updatedAt: "2026-12-28T12:00:02.000Z",
+            streaming: false,
+            runId,
+          },
+        },
+      ],
+      latestRun: {
+        runId,
+        status: "running",
+        startedAt: createdAt,
+        completedAt: null,
+      },
+      isWorking: true,
+      plainDocumentRows: true,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    expect(midTurnReplyRows.some((row) => row.kind === "thinking")).toBe(false);
+    expect(midTurnReplyRows.some((row) => row.kind === "work-live" && row.active)).toBe(false);
   });
 });

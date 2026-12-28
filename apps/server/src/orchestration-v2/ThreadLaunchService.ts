@@ -100,6 +100,8 @@ export interface ThreadLaunchInitialMessage {
   readonly context?: import("@von/contracts").OrchestrationMessageContext | undefined;
   /** Ask the first run for a result as data matching this JSON Schema. */
   readonly outputSchema?: Readonly<Record<string, Schema.Json>> | undefined;
+  /** Enables autonomous deep-thinking mode for the thread's first run in Chat. */
+  readonly deepThinking?: boolean | undefined;
 }
 
 export interface ThreadLaunchInput {
@@ -1562,6 +1564,7 @@ const make = Effect.gen(function* () {
                 ...(input.initialMessage.outputSchema === undefined
                   ? {}
                   : { outputSchema: input.initialMessage.outputSchema }),
+                ...(input.initialMessage.deepThinking === true ? { deepThinking: true } : {}),
                 ...(input.generateTitle === true ? { titleSeed: input.title } : {}),
               };
         const claimDispatch =

@@ -58,7 +58,9 @@ describe("chatPersona", () => {
     expect(chatPrompt).toBe(CHAT_PERSONA_PREAMBLE);
     expect(chatPrompt.toLowerCase()).toContain("warm");
     expect(chatPrompt.toLowerCase()).toContain("plain");
-    expect(chatPrompt.toLowerCase()).toContain("python");
+    expect(chatPrompt.toLowerCase()).not.toContain("python");
+    expect(chatPrompt.toLowerCase()).not.toContain("command tool");
+    expect(chatPrompt.toLowerCase()).toContain("attached file text blocks");
     expect(chatPrompt.toLowerCase()).toContain("never make up facts");
 
     // Coding-harness instructions must be completely omitted.
@@ -66,9 +68,9 @@ describe("chatPersona", () => {
     expect(chatPrompt).not.toContain("Von orchestration");
     expect(chatPrompt).not.toContain("delegate_task");
 
-    // Chat persona preamble itself avoids file/branch/diff/repo/commit/patch/worktree vocabulary.
+    // Chat persona preamble avoids branch/diff/repo/commit/patch/worktree/git vocabulary.
     const forbiddenVocabulary =
-      /\b(files?|branch(es)?|diffs?|repos?|repository|repositories|commits?|patch(es)?|worktrees?|git|pull requests?)\b/i;
+      /\b(branch(es)?|diffs?|repos?|repository|repositories|commits?|patch(es)?|worktrees?|git|pull requests?)\b/i;
     expect(chatPrompt).not.toMatch(forbiddenVocabulary);
   });
 

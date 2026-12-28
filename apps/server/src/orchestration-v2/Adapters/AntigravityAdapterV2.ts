@@ -66,6 +66,9 @@ import {
 
 const ANTIGRAVITY_PROVIDER = ProviderDriverKind.make("antigravity");
 
+const ANTIGRAVITY_CHAT_TOOL_GUARD =
+  "In Chat mode, never call native `read_file`, `run_command`, `grep_search`, `find_by_name`, or any local filesystem or shell tool. Rely only on inline `<attached_file>` text blocks, web search/fetch, and connected app tools.";
+
 const AntigravityProviderCapabilitiesV2 = {
   ...AcpProviderCapabilitiesV2,
   sessions: {
@@ -176,14 +179,16 @@ export function makeAntigravityAcpAdapterFlavor(
         extractMcpAuthorizationHeader(input.httpMcpServers),
       );
       const sessionSystemPromptAppend =
-        projectKind === "chat" ? CHAT_PERSONA_PREAMBLE : PULL_REQUEST_LINKING_INSTRUCTIONS;
+        projectKind === "chat"
+          ? `${CHAT_PERSONA_PREAMBLE}\n\n${ANTIGRAVITY_CHAT_TOOL_GUARD}`
+          : PULL_REQUEST_LINKING_INSTRUCTIONS;
       const scope = yield* Scope.fork(yield* Effect.scope);
       const runtime = yield* options
         .withProcess(
           Scope.close(scope, Exit.void),
           options.makeRuntime({
             ...input,
-            clientFileReads: true,
+            clientFileReads: projectKind !== "chat",
             sessionSystemPromptAppend,
           }),
         )
@@ -314,7 +319,8 @@ export function makeAntigravityAcpAdapterFlavor(
           request,
         }),
     },
-    permissionDisposition: antigravityPermissionDisposition,
+    permissionDisposition: (policy, request, projectKind) =>
+      antigravityPermissionDisposition(policy, request, projectKind),
     approvalOptions: antigravityApprovalOptions,
     extractPermissionQuestion: (request) => {
       const question = extractAntigravityUserInputQuestion(request);

@@ -164,6 +164,7 @@ import { attachmentUploadBlockReason } from "../../../lib/attachmentUploadState"
 import { useDictationShortcut } from "../../../speech/useDictationShortcut";
 import { useDictationSubmissionShortcut } from "../../../speech/useDictationSubmissionShortcut";
 import { useEnvironmentSpeechInput } from "../../../speech/useEnvironmentSpeechInput";
+import { ComposerDeepThinkingButton } from "../composer/ComposerDeepThinkingButton";
 import { ComposerSpeechButton, resolveSpeechPresentation } from "../composer/ComposerSpeechButton";
 import { VoiceInputErrorPill } from "../cards/VoiceInputErrorPill";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
@@ -4286,7 +4287,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 </div>
               </div>
 
-              {composerAttachButton || speechInput.available ? (
+              {composerAttachButton || speechInput.available || conversation.kind === "notebook" ? (
                 <div
                   data-chat-composer-attach="true"
                   className="col-start-1 row-start-2 flex min-w-0 items-center gap-1 self-end"
@@ -4316,6 +4317,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                         {resolveSpeechPresentation(speechInput.state, null).status}
                       </span>
                     </>
+                  ) : null}
+                  {conversation.kind === "notebook" ? (
+                    <ComposerDeepThinkingButton
+                      threadKey={scopedThreadKey(routeThreadRef)}
+                      disabled={!canOperateThread}
+                    />
                   ) : null}
                   <VoiceInputSetup
                     environmentId={speechInput.transcriptionEnvironmentId}

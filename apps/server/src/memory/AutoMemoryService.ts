@@ -1,4 +1,9 @@
-import { MEMORY_CONTENT_MAX_LENGTH, MEMORY_TITLE_MAX_LENGTH, type ProjectId } from "@von/contracts";
+import {
+  MEMORY_CONTENT_MAX_LENGTH,
+  MEMORY_TITLE_MAX_LENGTH,
+  type NotebookMemoryMode,
+  type ProjectId,
+} from "@von/contracts";
 import * as Effect from "effect/Effect";
 
 import { looksLikeSecret, type MemoryStoreService } from "./MemoryStore.ts";
@@ -298,6 +303,7 @@ export function extractDurableMemories(
 export const autoCaptureMemories = Effect.fn("AutoMemoryService.capture")(function* (input: {
   readonly memoryStore: MemoryStoreService;
   readonly projectId: ProjectId | null;
+  readonly memoryMode?: NotebookMemoryMode | undefined;
   readonly promptText: string;
 }) {
   const enabled = yield* input.memoryStore.isEnabled().pipe(Effect.orElseSucceed(() => false));
@@ -306,13 +312,23 @@ export const autoCaptureMemories = Effect.fn("AutoMemoryService.capture")(functi
   const candidates = extractDurableMemories(input.promptText);
   if (candidates.length === 0) return 0;
 
+  const memoryMode = input.memoryMode ?? "both";
   let saved = 0;
   for (const candidate of candidates) {
+    if (memoryMode === "notebook" && input.projectId === null) continue;
+    const targetProjectId =
+      memoryMode === "notebook"
+        ? input.projectId
+        : memoryMode === "global"
+          ? null
+          : candidate.scope === "project"
+            ? input.projectId
+            : null;
     const ok = yield* input.memoryStore
       .save({
         title: candidate.title,
         content: candidate.content,
-        projectId: candidate.scope === "project" ? input.projectId : null,
+        projectId: targetProjectId,
         source: "auto",
       })
       .pipe(

@@ -39,6 +39,8 @@ import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
+import { buildChatAttachmentTextContext } from "./chatAttachmentText.ts";
 import * as ConnectorService from "../connectors/ConnectorService.ts";
 import {
   extractMentionedAppNames,
@@ -421,6 +423,10 @@ export const layer: Layer.Layer<
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    const serverConfig = yield* ServerConfig.ServerConfig;
+    const documentText = Option.getOrUndefined(
+      yield* Effect.serviceOption(DocumentText.DocumentText),
+    );
     const projects = yield* ProjectService.ProjectService;
     const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
@@ -1353,12 +1359,26 @@ export const layer: Layer.Layer<
       ]
         .filter((part) => part !== "")
         .join("\n\n");
+      const projectRecord = yield* projects
+        .getById(projection.thread.projectId, { includeDeleted: true })
+        .pipe(
+          Effect.map(Option.getOrUndefined),
+          Effect.orElseSucceed(() => undefined),
+        );
+      const projectKind =
+        projection.thread.workspaceMode === "chat"
+          ? ("chat" as const)
+          : normalizeProjectKind(projectRecord?.kind);
+      const notebookMemoryMode = projectRecord?.memoryMode ?? "both";
+      const notebookInstructions = projectRecord?.instructions?.trim() ?? "";
+      const notebookDefaultConnectorIds = projectRecord?.defaultConnectorIds ?? [];
       const activeApps =
         slashCommand || message.createdBy === "system" ? [] : extractMentionedAppNames(messageText);
       if (!slashCommand && message.createdBy !== "system") {
         yield* autoCaptureMemories({
           memoryStore,
           projectId: projection.thread.projectId,
+          memoryMode: notebookMemoryMode,
           promptText: messageText,
         }).pipe(Effect.ignore);
       }
@@ -1368,6 +1388,7 @@ export const layer: Layer.Layer<
           : yield* memoryStore
               .renderContext({
                 projectId: projection.thread.projectId,
+                memoryMode: notebookMemoryMode,
                 promptText: messageText,
                 activeApps,
               })
@@ -1375,7 +1396,9 @@ export const layer: Layer.Layer<
       const connectedAppsContext =
         slashCommand || message.createdBy === "system"
           ? ""
-          : yield* loadConnectedAppsContext(sql).pipe(Effect.orElseSucceed(() => ""));
+          : yield* loadConnectedAppsContext(sql, {
+              defaultConnectorIds: notebookDefaultConnectorIds,
+            }).pipe(Effect.orElseSucceed(() => ""));
       const selectedConnectorContext =
         slashCommand || message.createdBy === "system"
           ? ""
@@ -1384,19 +1407,35 @@ export const layer: Layer.Layer<
               promptText: messageText,
               connectorService,
             }).pipe(Effect.orElseSucceed(() => ""));
-      const projectKind =
-        projection.thread.workspaceMode === "chat"
-          ? ("chat" as const)
-          : yield* projects.getById(projection.thread.projectId, { includeDeleted: true }).pipe(
-              Effect.map((project) => normalizeProjectKind(Option.getOrUndefined(project)?.kind)),
-              Effect.orElseSucceed(() => "code" as const),
-            );
       // Chat-mode turns carry a warm, plain-language persona preamble; code turns stay empty.
-      const chatPersonaContext = buildTurnPromptPreamble({
+      const baseChatPersonaContext = buildTurnPromptPreamble({
         projectKind,
         isSlashCommand: slashCommand,
         isSystemMessage: message.createdBy === "system",
+        deepThinking: run.deepThinking === true,
       });
+      const chatPersonaContext =
+        projectKind === "chat" &&
+        !slashCommand &&
+        message.createdBy !== "system" &&
+        notebookInstructions.length > 0
+          ? `${baseChatPersonaContext}\n\n<notebook_instructions>\n${notebookInstructions}\n</notebook_instructions>`
+          : baseChatPersonaContext;
+      const chatAttachmentContext =
+        projectKind !== "chat" ||
+        slashCommand ||
+        message.createdBy === "system" ||
+        providerMessage.attachments.length === 0
+          ? ""
+          : yield* buildChatAttachmentTextContext({
+              attachments: providerMessage.attachments,
+              attachmentsDir: serverConfig.attachmentsDir,
+              documentText,
+            }).pipe(
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+              Effect.provideService(Path.Path, path),
+              Effect.orElseSucceed(() => ""),
+            );
       const tokenCap = yield* handoffTokenCapConfig.pipe(
         Effect.orElseSucceed(() => DEFAULT_HANDOFF_TOKEN_CAP),
       );
@@ -1795,6 +1834,7 @@ export const layer: Layer.Layer<
           const loaded = yield* loadFromProvider(
             session.ensureThread({
               threadId: projection.thread.id,
+              projectKind,
               title: projection.thread.title,
               modelSelection: run.modelSelection,
               runtimePolicy: resolvedRuntimePolicy,
@@ -1884,6 +1924,7 @@ export const layer: Layer.Layer<
           return yield* loadFromProvider(
             session.ensureThread({
               threadId: projection.thread.id,
+              projectKind,
               title: projection.thread.title,
               modelSelection: run.modelSelection,
               runtimePolicy: resolvedRuntimePolicy,
@@ -2067,6 +2108,7 @@ export const layer: Layer.Layer<
         const replacement = yield* loadFromProvider(
           session.ensureThread({
             threadId: projection.thread.id,
+            projectKind,
             title: projection.thread.title,
             modelSelection: run.modelSelection,
             runtimePolicy: resolvedRuntimePolicy,
@@ -2463,6 +2505,7 @@ export const layer: Layer.Layer<
               sideChatContext,
               restartNote,
               compact ? "" : selectedConnectorContext,
+              compact ? "" : chatAttachmentContext,
             ],
           });
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;

@@ -670,7 +670,7 @@ export async function runDeepResearchEngine(
 
         const isAdversarialRound =
           options.depth === "deep" &&
-          roundNum >= 2 &&
+          roundNum >= 3 &&
           (roundNum === budget.maxRounds || rubric.every((r) => r.status === "satisfied"));
         const roundStage = isAdversarialRound
           ? "Stage 6: Adversarial Counter-Evidence"

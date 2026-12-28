@@ -799,6 +799,15 @@ export function resolveConnectorToolAppName(
   return slug === null ? null : resolveConnectorDisplayName(slug);
 }
 
+export {
+  formatConnectorActionPresentation,
+  formatConnectorActionSummary,
+  summarizeConnectorActionGroup,
+  type ConnectorActionCallInput,
+  type ConnectorActionPresentation,
+  type ConnectorActionStatus,
+} from "./connectorActionPresentation.ts";
+
 function normalizeT3McpToolLabel(value: string): string {
   return value.replace(/\s+(?:complete|completed)\s*$/i, "").trim();
 }

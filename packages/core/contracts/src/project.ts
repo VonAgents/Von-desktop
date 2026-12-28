@@ -2,6 +2,11 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
 import { RepositoryIdentity, ThreadEnvMode } from "./environment.ts";
+import {
+  NOTEBOOK_DEFAULT_CONNECTORS_MAX,
+  NOTEBOOK_INSTRUCTIONS_MAX_LENGTH,
+  NotebookMemoryMode,
+} from "./chatSide.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import {
   CommandId,
@@ -185,6 +190,9 @@ export const Project = Schema.Struct({
   kind: Schema.optional(Schema.Literals(["chat", "code"])),
   /** The profile's one default chat container. Absent means false. */
   isDefaultChat: Schema.optional(Schema.Boolean),
+  memoryMode: Schema.optional(NotebookMemoryMode),
+  instructions: Schema.optional(Schema.NullOr(Schema.String)),
+  defaultConnectorIds: Schema.optional(Schema.Array(Schema.String)),
   workspaceRoot: TrimmedNonEmptyString,
   repositoryIdentity: Schema.optional(Schema.NullOr(RepositoryIdentity)),
   faviconPath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -216,6 +224,13 @@ export const ProjectCreatePayload = Schema.Struct({
   kind: Schema.optional(Schema.Literals(["chat", "code"])),
   /** Creates the profile's default chat container; absent means false. */
   isDefaultChat: Schema.optional(Schema.Boolean),
+  memoryMode: Schema.optional(NotebookMemoryMode),
+  instructions: Schema.optional(
+    Schema.NullOr(Schema.String.check(Schema.isMaxLength(NOTEBOOK_INSTRUCTIONS_MAX_LENGTH))),
+  ),
+  defaultConnectorIds: Schema.optional(
+    Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(NOTEBOOK_DEFAULT_CONNECTORS_MAX)),
+  ),
   workspaceRoot: TrimmedNonEmptyString,
   createWorkspaceRootIfMissing: Schema.optional(Schema.Boolean),
   defaultThreadEnvMode: Schema.optional(Schema.NullOr(ThreadEnvMode)),
@@ -227,6 +242,13 @@ export type ProjectCreatePayload = typeof ProjectCreatePayload.Type;
 
 export const ProjectUpdatePayload = Schema.Struct({
   title: Schema.optional(TrimmedNonEmptyString),
+  memoryMode: Schema.optional(NotebookMemoryMode),
+  instructions: Schema.optional(
+    Schema.NullOr(Schema.String.check(Schema.isMaxLength(NOTEBOOK_INSTRUCTIONS_MAX_LENGTH))),
+  ),
+  defaultConnectorIds: Schema.optional(
+    Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(NOTEBOOK_DEFAULT_CONNECTORS_MAX)),
+  ),
   workspaceRoot: Schema.optional(TrimmedNonEmptyString),
   defaultModelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
   autoPull: Schema.optional(Schema.Boolean),
@@ -593,6 +615,13 @@ export type ProjectCreateNewResult = typeof ProjectCreateNewResult.Type;
 /** Creates a notebook project with no repository or worktree under Documents/Von. */
 export const ProjectCreateNotebookInput = Schema.Struct({
   title: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  memoryMode: Schema.optional(NotebookMemoryMode),
+  instructions: Schema.optional(
+    Schema.NullOr(Schema.String.check(Schema.isMaxLength(NOTEBOOK_INSTRUCTIONS_MAX_LENGTH))),
+  ),
+  defaultConnectorIds: Schema.optional(
+    Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(NOTEBOOK_DEFAULT_CONNECTORS_MAX)),
+  ),
   /** Test seam; production resolves the platform's Documents folder. */
   documentsDirectory: Schema.optional(TrimmedNonEmptyString),
 });

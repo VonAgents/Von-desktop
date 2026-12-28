@@ -4,6 +4,8 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
 import {
+  CHAT_DEEP_THINKING_DIRECT_MCP_TOOLS,
+  CHAT_DEEP_THINKING_PROXY_DIRECT_MCP_TOOLS,
   CHAT_DIRECT_MCP_TOOLS,
   CHAT_PROXY_DIRECT_MCP_TOOLS,
   isMcpToolAllowedForProjectKind,
@@ -59,6 +61,7 @@ export class McpToolExposure extends Context.Service<
       options?: {
         readonly mode?: McpToolExposureMode | undefined;
         readonly projectKind?: NotebookKind | undefined;
+        readonly deepThinking?: boolean | undefined;
       },
     ) => Effect.Effect<ReadonlyArray<ListedTool>>;
     readonly isListed: (
@@ -66,6 +69,7 @@ export class McpToolExposure extends Context.Service<
       tool: string,
       mode?: McpToolExposureMode,
       projectKind?: NotebookKind,
+      deepThinking?: boolean,
     ) => boolean;
   }
 >()("von/mcp/McpToolExposure") {}
@@ -125,7 +129,9 @@ export const make = (
           (tool) =>
             tool.name !== TOOL_SEARCH &&
             tool.name !== TOOL_CALL &&
-            isMcpToolAllowedForProjectKind(tool.name, options?.projectKind) &&
+            isMcpToolAllowedForProjectKind(tool.name, options?.projectKind, {
+              deepThinking: options?.deepThinking,
+            }) &&
             (tool.isEnabled === undefined || tool.isEnabled()),
         )
         .map((tool) => ({ tool, score: score(tool, terms) }))
@@ -169,14 +175,20 @@ export const make = (
       }
       return found.map(({ name, description }) => ({ name, description }));
     }),
-    isListed: (providerSessionId, tool, mode = "deferred", projectKind) => {
+    isListed: (providerSessionId, tool, mode = "deferred", projectKind, deepThinking) => {
       if (projectKind === "chat") {
-        if (!isMcpToolAllowedForProjectKind(tool, "chat", { exposureMode: mode })) {
+        if (!isMcpToolAllowedForProjectKind(tool, "chat", { exposureMode: mode, deepThinking })) {
           return false;
         }
+        const directTools = deepThinking
+          ? CHAT_DEEP_THINKING_DIRECT_MCP_TOOLS
+          : CHAT_DIRECT_MCP_TOOLS;
+        const proxyTools = deepThinking
+          ? CHAT_DEEP_THINKING_PROXY_DIRECT_MCP_TOOLS
+          : CHAT_PROXY_DIRECT_MCP_TOOLS;
         return mode === "deferred-proxy"
-          ? CHAT_PROXY_DIRECT_MCP_TOOLS.has(tool)
-          : CHAT_DIRECT_MCP_TOOLS.has(tool) || loaded.get(providerSessionId)?.has(tool) === true;
+          ? proxyTools.has(tool)
+          : directTools.has(tool) || loaded.get(providerSessionId)?.has(tool) === true;
       }
       return mode === "deferred-proxy"
         ? PROXY_DIRECT_TOOLS.has(tool)

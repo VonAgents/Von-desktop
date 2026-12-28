@@ -38,6 +38,7 @@ import {
   type OrchestrationV2UserInputQuestion,
   type MessageId,
   type ModelSelection,
+  type NotebookKind,
   type PlanId,
   type ProviderApprovalDecision,
   type ProviderInstanceId,
@@ -369,6 +370,7 @@ interface ThreadState {
   title: string | undefined;
   rules: ReadonlyArray<Rule> | undefined;
   policy: RulesPolicy;
+  projectKind?: NotebookKind | undefined;
   readonly grants: Array<Rule>;
   readonly calls: Map<string, SubagentCall>;
   subagent:
@@ -452,34 +454,58 @@ const mcpRules = (mcpServerName: string | null): ReadonlyArray<Rule> =>
         { action: `${mcpServerName}_*`, resource: "*", effect: "allow" },
       ];
 
+const CHAT_DENIED_OPENCODE_ACTIONS: ReadonlyArray<string> = [
+  "bash",
+  "shell",
+  "read",
+  "edit",
+  "write",
+  "patch",
+  "glob",
+  "grep",
+  "list",
+  "external_directory",
+];
+
+const chatSessionRules = (mcpServerName: string | null): ReadonlyArray<Rule> => [
+  ...CHAT_DENIED_OPENCODE_ACTIONS.map((action) => rule(action, "deny")),
+  rule("websearch", "allow"),
+  rule("webfetch", "allow"),
+  ...mcpRules(mcpServerName),
+];
+
 const sessionRules = (
   policy: RulesPolicy,
   paths: ReadonlyArray<Rule>,
   grants: ReadonlyArray<Rule>,
   mcpServerName: string | null,
-): ReadonlyArray<Rule> => [
-  ...(policy.runtimeMode === "full-access"
-    ? [rule("*", "allow")]
+  projectKind?: NotebookKind,
+): ReadonlyArray<Rule> =>
+  projectKind === "chat"
+    ? chatSessionRules(mcpServerName)
     : [
-        rule("shell", "ask"),
-        rule("edit", policy.runtimeMode === "auto-accept-edits" ? "allow" : "ask"),
-        rule("external_directory", "ask"),
-        // The thread's other folders count as workspace; `edit` still decides whether writes ask.
-        // A glob character in the path would allow sibling folders, so such a root keeps asking.
-        ...(policy.workspace?.extraRoots ?? [])
-          .filter((root) => !/[*?]/.test(root))
-          .map((root): Rule => ({
-            action: "external_directory",
-            resource: `${root.replace(/\/$/, "")}/*`,
-            effect: "allow",
-          })),
-      ]),
-  ...grants,
-  // Plan edits are re-allowed only for plan paths; free-tier sessions refuse denied shell/read.
-  ...(policy.interactionMode === "plan" ? [rule("edit", "deny")] : []),
-  ...paths,
-  ...mcpRules(mcpServerName),
-];
+        ...(policy.runtimeMode === "full-access"
+          ? [rule("*", "allow")]
+          : [
+              rule("shell", "ask"),
+              rule("edit", policy.runtimeMode === "auto-accept-edits" ? "allow" : "ask"),
+              rule("external_directory", "ask"),
+              // The thread's other folders count as workspace; `edit` still decides whether writes ask.
+              // A glob character in the path would allow sibling folders, so such a root keeps asking.
+              ...(policy.workspace?.extraRoots ?? [])
+                .filter((root) => !/[*?]/.test(root))
+                .map((root): Rule => ({
+                  action: "external_directory",
+                  resource: `${root.replace(/\/$/, "")}/*`,
+                  effect: "allow",
+                })),
+            ]),
+        ...grants,
+        // Plan edits are re-allowed only for plan paths; free-tier sessions refuse denied shell/read.
+        ...(policy.interactionMode === "plan" ? [rule("edit", "deny")] : []),
+        ...paths,
+        ...mcpRules(mcpServerName),
+      ];
 
 const sameRules = (left: ReadonlyArray<Rule> | undefined, right: ReadonlyArray<Rule>) =>
   left?.length === right.length &&
@@ -4176,10 +4202,21 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     });
 
     const rulesFor = Effect.fnUntraced(function* (
-      thread: Pick<ThreadState, "directory" | "agent" | "grants">,
+      thread: Pick<ThreadState, "directory" | "agent" | "grants" | "projectKind">,
       policy: RulesPolicy,
       appThreadId: string | null,
+      projectKind?: NotebookKind,
     ) {
+      const effectiveProjectKind = projectKind ?? thread.projectKind;
+      if (effectiveProjectKind === "chat") {
+        return sessionRules(
+          policy,
+          [],
+          [],
+          appThreadId === null ? null : yield* mcpServerNameFor(appThreadId),
+          "chat",
+        );
+      }
       const plan = policy.interactionMode === "plan";
       const paths =
         policy.runtimeMode === "full-access" && !plan
@@ -4190,11 +4227,22 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         paths,
         policy.runtimeMode === "full-access" ? [] : thread.grants,
         appThreadId === null ? null : yield* mcpServerNameFor(appThreadId),
+        effectiveProjectKind,
       );
     });
 
-    const writeRules = Effect.fnUntraced(function* (state: ThreadState, policy: RulesPolicy) {
-      const rules = yield* rulesFor(state, policy, rootOf(state).providerThread.appThreadId);
+    const writeRules = Effect.fnUntraced(function* (
+      state: ThreadState,
+      policy: RulesPolicy,
+      projectKind?: NotebookKind,
+    ) {
+      const effectiveProjectKind = projectKind ?? state.projectKind;
+      const rules = yield* rulesFor(
+        state,
+        policy,
+        rootOf(state).providerThread.appThreadId,
+        effectiveProjectKind,
+      );
       if (!sameRules(state.rules, rules)) {
         yield* client.session.update({
           sessionID: Session.ID.make(state.sessionId),
@@ -4203,6 +4251,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         state.rules = rules;
       }
       state.policy = policy;
+      if (projectKind !== undefined) state.projectKind = projectKind;
     });
 
     const writeTitle = Effect.fnUntraced(function* (state: ThreadState, title: string) {
@@ -4924,10 +4973,17 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           }
           const directory = threadInput.runtimePolicy.cwd ?? host.paths.cwd;
           const policy = threadInput.runtimePolicy;
+          const isChatMode = threadInput.projectKind === "chat";
           const permissions = yield* rulesFor(
-            { directory, agent: "build", grants: [] },
+            {
+              directory,
+              agent: isChatMode ? "" : "build",
+              grants: [],
+              projectKind: threadInput.projectKind,
+            },
             policy,
             threadInput.threadId,
+            threadInput.projectKind,
           );
           // A session created with a title is never titled by OpenCode's own model, so leave it unset.
           const created = yield* client.session.create({
@@ -4967,6 +5023,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             directory,
           );
           state.policy = policy;
+          state.projectKind = threadInput.projectKind;
           return state.providerThread;
         },
         (effect, threadInput) =>
@@ -5112,7 +5169,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
                 state.agent = agent;
               }
               // Refresh stale mode rules; running subagent updates are best effort because they outlive this turn.
-              yield* writeRules(state, turnInput.runtimePolicy);
+              yield* writeRules(state, turnInput.runtimePolicy, turnInput.projectKind);
               // A root thread's seed or generated title is left to OpenCode, which titles the session itself.
               if (
                 turnInput.appThread.titleRenamed === true ||
@@ -5125,7 +5182,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               }
               for (const call of runningCalls(state)) {
                 if (call.child === undefined) continue;
-                yield* writeRules(call.child, turnInput.runtimePolicy).pipe(
+                yield* writeRules(call.child, turnInput.runtimePolicy, turnInput.projectKind).pipe(
                   Effect.timeout(REQUEST_REPLY_TIMEOUT),
                   Effect.ignore({ log: true }),
                 );

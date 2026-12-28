@@ -204,6 +204,7 @@ const memoryShared = {
   dependencies: [
     McpInvocationContext.McpInvocationContext,
     ThreadManagementService.ThreadManagementService,
+    ProjectService.ProjectService,
     MemoryStore.MemoryStore,
   ],
 };

@@ -72,6 +72,49 @@ export function resolveReleaseChangelogUrl(version: string): string {
 
 function getCuratedReleases(): Record<string, Omit<ReleaseNotesEntry, "changelogUrl">> {
   return {
+    "1.0.9": {
+      version: "1.0.9",
+      dateLabel: m(msg("December 2026")),
+      summary: m(
+        msg(
+          "Locks down Chat mode to conversation, web, inline attachments, and connected apps with no local file or shell tools; adds Deep Thinking mode and the calm crescent working indicator; upgrades connected-app summaries to plain English; and adds per-notebook memory scope, instructions, and preferred apps.",
+        ),
+      ),
+      items: [
+        {
+          title: m(msg("Chat AI lockdown & inline attachments")),
+          description: m(
+            msg(
+              "Rewrites the Chat mode prompt, blocks local file-read and terminal tools across Claude, Antigravity, Codex, and OpenCode, sends approval-required in Chat mode, and injects sanitized attachment text directly into context.",
+            ),
+          ),
+        },
+        {
+          title: m(msg("Deep Thinking & calm Chat indicator")),
+          description: m(
+            msg(
+              "Adds the Deep Thinking toggle end to end across launch and turn dispatch, introduces the morphing crescent logo with 3,000+ curated thinking phrases, hides raw reasoning prose from Chat timelines, and hides the top live row once the assistant starts replying.",
+            ),
+          ),
+        },
+        {
+          title: m(msg("Human-readable connected app actions")),
+          description: m(
+            msg(
+              "Adds plain-English single and grouped summaries for Gmail, Calendar, Drive, Docs, Sheets, Slack, Notion, Linear, and GitHub, plus expanded quick actions and notebook-preferred app ordering.",
+            ),
+          ),
+        },
+        {
+          title: m(msg("Notebook memory scope & instructions")),
+          description: m(
+            msg(
+              "Adds per-notebook memory isolation (notebook only, global, or both), optional standing instructions with starter chips, and preferred connected-app checkboxes in NewNotebookDialog with SQLite migration 135.",
+            ),
+          ),
+        },
+      ],
+    },
     "1.0.8": {
       version: "1.0.8",
       dateLabel: m(msg("December 2026")),

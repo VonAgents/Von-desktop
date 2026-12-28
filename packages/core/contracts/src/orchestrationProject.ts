@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NotebookMemoryMode } from "./chatSide.ts";
 import { RepositoryIdentity, ThreadEnvMode } from "./environment.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProjectScript, ProjectTrackedFolders, ReceivedProjectIcon } from "./project.ts";
@@ -12,6 +13,9 @@ export const OrchestrationProjectShell = Schema.Struct({
   kind: Schema.optional(Schema.Literals(["chat", "code"])),
   /** The profile's default chat container; absent means false. */
   isDefaultChat: Schema.optional(Schema.Boolean),
+  memoryMode: Schema.optional(NotebookMemoryMode),
+  instructions: Schema.optional(Schema.NullOr(Schema.String)),
+  defaultConnectorIds: Schema.optional(Schema.Array(Schema.String)),
   // Set once someone renames the project. A folder-default title can equal the
   // repository name, so grouped labels need this to tell a chosen name apart.
   hasCustomTitle: Schema.optional(Schema.Boolean),

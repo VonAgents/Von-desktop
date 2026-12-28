@@ -43,7 +43,10 @@ import {
 } from "./timelineRowContext";
 import { ProviderStartingIcon } from "../model-picker/ProviderStartingIcon";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
+import { useConversationCapabilities } from "~/chat-side/conversation/ConversationCapabilities";
 import {
+  OcChatLogoMark,
+  OcChatPixelWord,
   OcFold,
   OcIconTile,
   OcNestedRail,
@@ -93,7 +96,9 @@ export const WorkGroupSection = memo(function WorkGroupSection({
     pendingApprovals,
   } = use(TimelineRowCtx);
   const gt = useGT();
+  const isNotebook = useConversationCapabilities().kind === "notebook";
   const nonEmptyEntries = groupedEntries.filter((entry) => {
+    if (isNotebook && entry.itemType === "reasoning") return false;
     const item = entry.projectedItem?.item;
     return (
       (item?.type === "approval_request" && pendingApprovals.has(item.requestId)) ||
@@ -676,9 +681,11 @@ const workEntryKey = (entry: TimelineWorkEntry) => entry.id;
 
 export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "working" }> }) {
   const gt = useGT();
+  const isNotebook = useConversationCapabilities().kind === "notebook";
   const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup } =
     use(TimelineRowActivityCtx);
   const compacting = row.compacting === true || isCompacting;
+  if (isNotebook && !compacting && !isPreparingWorktree) return null;
   const mode = isPreparingWorktree ? "worktree" : compacting ? "compacting" : "working";
   const workingWord = gt("Working");
   const shimmerText =
@@ -785,42 +792,59 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
   const m = useMessages();
+  const isNotebook = useConversationCapabilities().kind === "notebook";
   const { isCompacting, isPreparingWorktree, providerStartingLabel, providerStarting } =
     use(TimelineRowActivityCtx);
   if (isPreparingWorktree || isCompacting) return <WorkLogRow label="" />;
   // A failed group keeps this disclosure while an approval waits, but nothing is thinking then.
   const live = ctx.pendingApprovals.size === 0;
-  const label =
-    (providerStartingLabel === null ? null : m(providerStartingLabel)) ??
-    (live ? gt("Thinking") : gt("Thought"));
+  const startingLabel = providerStartingLabel === null ? null : m(providerStartingLabel);
+  const label = isNotebook
+    ? (row.label ??
+      startingLabel ??
+      (live ? gt("Drafting your response") : gt("Reviewed your request")))
+    : (startingLabel ?? (live ? gt("Thinking") : gt("Thought")));
+  const stableChatSeed = row.id;
   const content = (
     <span className="inline-flex min-w-0 items-center gap-2">
-      <OcIconTile state={live ? "running" : "idle"} active={live}>
-        {providerStarting !== null ? (
-          <ProviderStartingIcon
-            environmentId={ctx.activeThreadEnvironmentId ?? null}
-            instanceId={providerStarting.instanceId}
-            driver={providerStarting.driver}
-          />
-        ) : (
-          <ToolActivityIconView
-            icon={undefined}
-            fallbackName="brain"
-            className="size-3.5 shrink-0"
-            muted={!live}
-          />
-        )}
-      </OcIconTile>
-      <span
-        key={`${live ? "live" : "done"}:${label}`}
-        className="oc-status-swap inline-flex h-7 min-w-0 max-w-full items-center"
-      >
-        {live ? (
-          <OcShimmer text={label} speedPxS={OC_TIMING.SHIMMER_SPEED_PX_S} />
-        ) : (
-          <span className="oc-truncate-fade oc-text-muted">{label}</span>
-        )}
-      </span>
+      {isNotebook ? (
+        live ? (
+          <OcChatLogoMark active reloadKey={stableChatSeed} />
+        ) : null
+      ) : (
+        <OcIconTile state={live ? "running" : "idle"} active={live}>
+          {providerStarting !== null ? (
+            <ProviderStartingIcon
+              environmentId={ctx.activeThreadEnvironmentId ?? null}
+              instanceId={providerStarting.instanceId}
+              driver={providerStarting.driver}
+            />
+          ) : (
+            <ToolActivityIconView
+              icon={undefined}
+              fallbackName="brain"
+              className="size-3.5 shrink-0"
+              muted={!live}
+            />
+          )}
+        </OcIconTile>
+      )}
+      {isNotebook && live ? (
+        <span className="inline-flex h-7 min-w-0 max-w-full items-center">
+          <OcChatPixelWord seed={stableChatSeed} active />
+        </span>
+      ) : (
+        <span
+          key={`${live ? "live" : "done"}:${label}`}
+          className="oc-status-swap inline-flex h-7 min-w-0 max-w-full items-center"
+        >
+          {live ? (
+            <OcShimmer text={label} speedPxS={OC_TIMING.SHIMMER_SPEED_PX_S} />
+          ) : (
+            <span className="oc-truncate-fade oc-text-muted">{label}</span>
+          )}
+        </span>
+      )}
     </span>
   );
   const { groupId } = row;
@@ -848,6 +872,8 @@ function LiveActivityRow({
   failed = false,
   active = false,
   shimmer = false,
+  notebookMode = false,
+  reloadKey,
 }: {
   label: ReactNode;
   iconName?: WorkEntryIconName;
@@ -857,17 +883,24 @@ function LiveActivityRow({
   failed?: boolean;
   active?: boolean;
   shimmer?: boolean;
+  notebookMode?: boolean;
+  reloadKey?: string | undefined;
 }) {
   const animated = active && !failed;
   const tileState = failed ? "failed" : animated ? "running" : "idle";
   const labelText = typeof label === "string" ? label : null;
   const showShimmer = animated && shimmer && labelText !== null;
+  const notebookReloadKey = reloadKey ?? "chat-active";
   return (
     <div
       ref={animated ? observeVisibleAnimation : undefined}
       className="oc-ui-text relative flex h-7 min-h-7 w-fit max-w-full min-w-0 items-center gap-2"
     >
-      {iconName ? (
+      {notebookMode ? (
+        animated ? (
+          <OcChatLogoMark active reloadKey={notebookReloadKey} />
+        ) : null
+      ) : iconName ? (
         <OcIconTile state={tileState} active={animated}>
           {iconNode ? (
             iconNode
@@ -883,30 +916,34 @@ function LiveActivityRow({
           )}
         </OcIconTile>
       ) : null}
-      <span className="oc-truncate-fade oc-text-muted min-w-0">
-        {labelText !== null ? (
-          showShimmer ? (
-            <span
-              key={labelText}
-              className="oc-status-swap inline-flex h-7 max-w-full min-w-0 items-center"
-            >
-              <OcShimmer text={labelText} speedPxS={OC_TIMING.SHIMMER_SPEED_PX_S} />
-            </span>
+      {notebookMode && animated ? (
+        <span className="inline-flex h-7 max-w-full min-w-0 items-center">
+          <OcChatPixelWord seed={notebookReloadKey} active />
+        </span>
+      ) : (
+        <span className="oc-truncate-fade oc-text-muted min-w-0">
+          {labelText !== null ? (
+            showShimmer ? (
+              <span
+                key={labelText}
+                className="oc-status-swap inline-flex h-7 max-w-full min-w-0 items-center"
+              >
+                <OcShimmer text={labelText} speedPxS={OC_TIMING.SHIMMER_SPEED_PX_S} />
+              </span>
+            ) : (
+              <span
+                key={labelText}
+                className="oc-status-swap oc-truncate-fade inline-flex h-7 max-w-full min-w-0 items-center truncate"
+              >
+                {labelText}
+              </span>
+            )
           ) : (
-            <span
-              key={labelText}
-              className="oc-status-swap oc-truncate-fade inline-flex h-7 max-w-full min-w-0 items-center truncate"
-            >
-              {labelText}
-            </span>
-          )
-        ) : showShimmer && labelText !== null ? (
-          <OcShimmer text={labelText} speedPxS={OC_TIMING.SHIMMER_SPEED_PX_S} />
-        ) : (
-          label
-        )}
-      </span>
-      {failed && iconName !== undefined && !toolIconAcceptsTint(toolIcon) ? (
+            label
+          )}
+        </span>
+      )}
+      {failed && !notebookMode && iconName !== undefined && !toolIconAcceptsTint(toolIcon) ? (
         <XIcon aria-hidden className={cn("size-3 shrink-0", failedToolIconClassName)} />
       ) : null}
     </div>
@@ -921,9 +958,15 @@ export function LiveWorkEntryTimelineRow({
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
   const m = useMessages();
+  const isNotebook = useConversationCapabilities().kind === "notebook";
   const threadTarget = useThreadReadTarget(row.entry, ctx.activeThreadEnvironmentId);
-  const label = liveWorkEntryLabel(row.entry, ctx.workspaceRoot, row.active, m);
-  const threadLabel = threadReadLabel(label, row.entry, threadTarget, m);
+  const notebookLabel = isNotebook
+    ? (row.displayLabel ??
+      (row.active ? gt("Drafting your response") : gt("Reviewed your request")))
+    : null;
+  const label = notebookLabel ?? liveWorkEntryLabel(row.entry, ctx.workspaceRoot, row.active, m);
+  const threadLabel =
+    notebookLabel === null ? threadReadLabel(label, row.entry, threadTarget, m) : null;
 
   const item = row.entry.projectedItem?.item;
   const pendingApproval =
@@ -966,7 +1009,9 @@ export function LiveWorkEntryTimelineRow({
           toolIcon={resolveWorkEntryToolIcon(row.entry)}
           failed={failed}
           active={row.active}
-          shimmer={row.active && row.entry.itemType === "reasoning"}
+          shimmer={row.active && (isNotebook || row.entry.itemType === "reasoning")}
+          notebookMode={isNotebook}
+          reloadKey={isNotebook ? row.id : undefined}
         />
         <OcTriangle open={isExpanded} className="ms-0.5" />
       </span>
@@ -1006,28 +1051,34 @@ function WorkGroupHeader(props: {
   onToggle: () => void;
 }) {
   const gt = useGT();
+  const isNotebook = useConversationCapabilities().kind === "notebook";
   return (
     <button
       type="button"
-      className="oc-trigger oc-row-group group/timeline-row gap-2"
+      className={cn("oc-trigger oc-row-group group/timeline-row", isNotebook ? "gap-1" : "gap-2")}
       aria-label={
         props.failed ? gt("{label}, tool call failed", { label: props.label }) : props.label
       }
       aria-expanded={props.expanded}
       onClick={props.onToggle}
     >
-      <OcIconTile state={props.failed ? "failed" : "idle"}>
-        <span key={props.iconName} className="oc-inline-suffix-in inline-flex">
-          <ToolActivityIconView
-            icon={props.toolIcon}
-            fallbackName={props.iconName}
-            className="size-3.5 shrink-0"
-            muted={!props.failed}
-          />
-        </span>
-      </OcIconTile>
+      {isNotebook ? null : (
+        <OcIconTile state={props.failed ? "failed" : "idle"}>
+          <span key={props.iconName} className="oc-inline-suffix-in inline-flex">
+            <ToolActivityIconView
+              icon={props.toolIcon}
+              fallbackName={props.iconName}
+              className="size-3.5 shrink-0"
+              muted={!props.failed}
+            />
+          </span>
+        </OcIconTile>
+      )}
       <span className="inline-flex min-w-0 shrink items-center gap-1">
-        <span key={props.label} className="oc-status-swap oc-truncate-fade min-w-0">
+        <span
+          key={props.label}
+          className={cn("oc-status-swap oc-truncate-fade min-w-0", isNotebook && "oc-text-muted")}
+        >
           {props.label}
         </span>
         <OcTriangle open={props.expanded} className="ms-0.5" />

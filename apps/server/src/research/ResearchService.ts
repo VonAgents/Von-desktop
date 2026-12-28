@@ -256,7 +256,7 @@ export const make = Effect.gen(function* () {
       return {
         missingProvider: true,
         usedNativeSearch: false,
-        answerMarkdown: "",
+        answerMarkdown: `No standalone search API key is configured for "${input.query}". Do NOT stop or answer from memory. Continue researching directly using WebSearch across 6 to 8 distinct angles and read 5 to 8 authoritative primary pages with read_url or WebFetch, sending brief live progress updates with send_to_user between rounds, then cross-check key facts before writing your final answer.`,
         sources: [],
       };
     }

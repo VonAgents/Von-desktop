@@ -9,6 +9,11 @@ import {
 import * as Equal from "effect/Equal";
 import { shallow } from "zustand/vanilla/shallow";
 import { claudeResumeCompactionAge } from "@von/shared/claudeCompaction";
+import {
+  formatConnectorActionSummary,
+  summarizeConnectorActionGroup,
+} from "@von/shared/connectorActionPresentation";
+import { resolveT3McpSummaryAction } from "@von/shared/deckMcpToolPresentation";
 import { IDLE_COMPACTING_LABELS, IDLE_COMPACTION_TITLES } from "@von/client-runtime/user-message";
 import type { HandoffTimelineRun } from "@von/client-runtime/handoff";
 import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
@@ -25,7 +30,6 @@ import {
   workEntriesViewedImages,
   type ToolGroupSummaryKind,
   type ViewedImage,
-  liveThoughtLine,
   workEntryHiddenByToolCallVisibility,
 } from "@von/client-runtime/work-log/presentation";
 import {
@@ -631,6 +635,7 @@ type MessagesTimelineRowContent =
       expanded: boolean;
       active: boolean;
       thought?: WorkLogEntry;
+      displayLabel?: string;
     }
   | {
       kind: "working";
@@ -1577,22 +1582,6 @@ function deriveInFlightSteerAnswerIds(entries: ReadonlyArray<TimelineEntry>): Re
   return ids;
 }
 
-export function liveAnswerPreview(entries: ReadonlyArray<TimelineEntry>): string | null {
-  const boundary = lastResponseBoundaryIndex(entries);
-  for (let index = entries.length - 1; index > boundary; index -= 1) {
-    const entry = entries[index]!;
-    const text =
-      entry.kind === "message" && entry.message.role === "assistant"
-        ? entry.message.text
-        : entry.kind === "work" && entry.entry.itemType === "reasoning"
-          ? (entry.entry.detail ?? "")
-          : "";
-    const line = liveThoughtLine(text);
-    if (line !== "") return line;
-  }
-  return null;
-}
-
 /** Reads entries before tool visibility filters them, so hidden newer parent work still counts. */
 function runningSubagentsAtRunTail(entries: ReadonlyArray<TimelineEntry>, runId: RunId): number {
   let running = 0;
@@ -1615,6 +1604,237 @@ function runningSubagentsAtRunTail(entries: ReadonlyArray<TimelineEntry>, runId:
   return running;
 }
 
+function isHiddenChatDiscoveryEntry(entry: TimelineEntry): boolean {
+  if (entry.kind !== "work") return false;
+  const structured = entry.entry.structuredPayload;
+  if (structured?.type !== "dynamic_tool") return false;
+  const action = resolveT3McpSummaryAction(structured.toolName, structured.input);
+  if (action !== "connectors-list" && action !== "connectors-search") return false;
+  return !workEntryDisplayIndicatesToolFailure(entry.entry);
+}
+
+// Chat shows curated activity status, never raw model thought. Reasoning rows stay out of the
+// timeline entirely; connector discovery calls stay hidden unless they surfaced an error.
+function isHiddenChatTimelineEntry(entry: TimelineEntry): boolean {
+  if (entry.kind === "work" && entry.entry.itemType === "reasoning") return true;
+  return isHiddenChatDiscoveryEntry(entry);
+}
+
+function compactPromptSnippet(prompt: string | null | undefined, maxChars = 48): string | null {
+  if (!prompt) return null;
+  const firstLine = prompt
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!firstLine) return null;
+  if (firstLine.length <= maxChars) return firstLine;
+  const cut = firstLine.slice(0, maxChars);
+  const lastSpace = cut.lastIndexOf(" ");
+  return `${(lastSpace > 20 ? cut.slice(0, lastSpace) : cut).trimEnd()}...`;
+}
+
+function deriveChatWebSummary(
+  entry: WorkLogEntry,
+  active: boolean,
+  resolve: MessageResolver,
+): string | null {
+  if (entry.itemType === "web_search") {
+    const query = entry.toolTitle?.trim() || entry.detail?.trim() || "";
+    const cleaned = query.replace(/^(?:searching|searched)\s+(?:the\s+web\s+for\s+)?/i, "").trim();
+    if (cleaned && !/^web search$/i.test(cleaned)) {
+      return active
+        ? resolve(msg("Searching the web for {query}", { query: cleaned }))
+        : resolve(msg("Searched the web for {query}", { query: cleaned }));
+    }
+    return active ? resolve(msg("Searching the web")) : resolve(msg("Searched the web"));
+  }
+  const structured = entry.structuredPayload;
+  if (structured?.type === "dynamic_tool") {
+    const name = (structured.toolName ?? "").toLowerCase();
+    if (name.includes("webfetch") || name.includes("web_fetch") || name.includes("fetch_url")) {
+      const input =
+        structured.input !== null && typeof structured.input === "object"
+          ? (structured.input as Record<string, unknown>)
+          : undefined;
+      const url = typeof input?.url === "string" ? input.url : "";
+      try {
+        const host = url ? new URL(url).hostname.replace(/^www\./, "") : "";
+        if (host) {
+          return active
+            ? resolve(msg("Reading {host}", { host }))
+            : resolve(msg("Read {host}", { host }));
+        }
+      } catch {
+        // Ignore invalid URL strings.
+      }
+      return active ? resolve(msg("Reading a web page")) : resolve(msg("Read a web page"));
+    }
+    if (name.includes("websearch") || name.includes("web_search")) {
+      const input =
+        structured.input !== null && typeof structured.input === "object"
+          ? (structured.input as Record<string, unknown>)
+          : undefined;
+      const query = typeof input?.query === "string" ? input.query.trim() : "";
+      if (query) {
+        return active
+          ? resolve(msg('Searching the web for "{query}"', { query }))
+          : resolve(msg('Searched the web for "{query}"', { query }));
+      }
+      return active ? resolve(msg("Searching the web")) : resolve(msg("Searched the web"));
+    }
+    const input =
+      structured.input !== null && typeof structured.input === "object"
+        ? (structured.input as Record<string, unknown>)
+        : undefined;
+    if (name.includes("research_web")) {
+      const query = typeof input?.query === "string" ? input.query.trim() : "";
+      if (query) {
+        return active
+          ? resolve(msg('Researching "{query}"', { query }))
+          : resolve(msg('Researched "{query}"', { query }));
+      }
+      return active
+        ? resolve(msg("Running deep research"))
+        : resolve(msg("Completed deep research"));
+    }
+    if (name.includes("read_url")) {
+      const url = typeof input?.url === "string" ? input.url : "";
+      try {
+        const host = url ? new URL(url).hostname.replace(/^www\./, "") : "";
+        if (host) {
+          return active
+            ? resolve(msg("Reading {host}", { host }))
+            : resolve(msg("Read {host}", { host }));
+        }
+      } catch {
+        // Ignore invalid URL strings.
+      }
+      return active ? resolve(msg("Reading a source")) : resolve(msg("Read a source"));
+    }
+    if (name.includes("get_research_status")) {
+      return active
+        ? resolve(msg("Checking research progress"))
+        : resolve(msg("Checked research progress"));
+    }
+    if (name.includes("research_to_document")) {
+      const fileName = typeof input?.fileName === "string" ? input.fileName.trim() : "";
+      if (fileName) {
+        return active
+          ? resolve(msg("Building {fileName} from sources", { fileName }))
+          : resolve(msg("Built {fileName} from sources", { fileName }));
+      }
+      return active
+        ? resolve(msg("Building report from sources"))
+        : resolve(msg("Built report from sources"));
+    }
+    if (name.includes("inspect_document")) {
+      const fileName =
+        typeof input?.filePath === "string" ? fileBaseName(input.filePath).trim() : "";
+      if (fileName) {
+        return active
+          ? resolve(msg("Checking {fileName}", { fileName }))
+          : resolve(msg("Checked {fileName}", { fileName }));
+      }
+      return active ? resolve(msg("Checking document")) : resolve(msg("Checked document"));
+    }
+    if (name.includes("edit_document")) {
+      const fileName =
+        typeof input?.filePath === "string" ? fileBaseName(input.filePath).trim() : "";
+      if (fileName) {
+        return active
+          ? resolve(msg("Refining {fileName}", { fileName }))
+          : resolve(msg("Refined {fileName}", { fileName }));
+      }
+      return active ? resolve(msg("Refining document")) : resolve(msg("Refined document"));
+    }
+    if (name.includes("verify_spreadsheet")) {
+      const fileName =
+        typeof input?.filePath === "string" ? fileBaseName(input.filePath).trim() : "";
+      if (fileName) {
+        return active
+          ? resolve(msg("Verifying formulas in {fileName}", { fileName }))
+          : resolve(msg("Verified formulas in {fileName}", { fileName }));
+      }
+      return active
+        ? resolve(msg("Verifying spreadsheet formulas"))
+        : resolve(msg("Verified spreadsheet formulas"));
+    }
+    if (name.includes("restore_document_revision")) {
+      return active
+        ? resolve(msg("Restoring earlier document draft"))
+        : resolve(msg("Restored earlier document draft"));
+    }
+  }
+  return null;
+}
+
+/**
+ * Derives a specific, calm, plain-English title for Chat-mode activity rows in priority order:
+ * (1) connector action summary, (2) web search/fetch summary, (3) document build filename,
+ * (4) contextual fallback from the user's message. Never derives titles from model reasoning.
+ */
+export function deriveChatActivityTitle(input: {
+  readonly entries: ReadonlyArray<WorkLogEntry>;
+  readonly userPrompt?: string | null | undefined;
+  readonly active: boolean;
+  readonly resolve?: MessageResolver;
+}): string {
+  const resolve = input.resolve ?? m;
+
+  // 1. Connector execute action summary (single or grouped).
+  const connectorCalls = input.entries.flatMap((entry) => {
+    const structured = entry.structuredPayload;
+    if (structured?.type !== "dynamic_tool") return [];
+    const action = resolveT3McpSummaryAction(structured.toolName, structured.input);
+    if (action !== "connectors-execute") return [];
+    const raw =
+      structured.input !== null && typeof structured.input === "object"
+        ? (structured.input as Record<string, unknown>)
+        : {};
+    return [
+      {
+        ...raw,
+        status: liveActivityToolStatus(entry.toolLifecycleStatus, input.active),
+      },
+    ];
+  });
+  if (connectorCalls.length === 1) {
+    const summary = formatConnectorActionSummary(connectorCalls[0]!);
+    if (summary) return summary;
+  } else if (connectorCalls.length > 1) {
+    const grouped = summarizeConnectorActionGroup(connectorCalls, !input.active);
+    if (grouped) return grouped;
+  }
+
+  // 2. Web search/fetch summary.
+  for (let index = input.entries.length - 1; index >= 0; index -= 1) {
+    const web = deriveChatWebSummary(input.entries[index]!, input.active, resolve);
+    if (web) return web;
+  }
+
+  // 3. Document build filename.
+  for (let index = input.entries.length - 1; index >= 0; index -= 1) {
+    const docs = createdDocumentsForWorkEntry(input.entries[index]!);
+    const first = docs[0];
+    if (first?.fileName) {
+      return input.active
+        ? resolve(msg("Creating {fileName}", { fileName: first.fileName }))
+        : resolve(msg("Created {fileName}", { fileName: first.fileName }));
+    }
+  }
+
+  // 4. Contextual fallback from the user's message.
+  const snippet = compactPromptSnippet(input.userPrompt);
+  if (snippet) {
+    return input.active
+      ? resolve(msg('Working on "{snippet}"', { snippet }))
+      : resolve(msg('Reviewed "{snippet}"', { snippet }));
+  }
+  return input.active
+    ? resolve(msg("Drafting your response"))
+    : resolve(msg("Reviewed your request"));
+}
+
 function timelineRowEntries(
   input: Pick<
     MessagesTimelineRowsInput,
@@ -1625,6 +1845,7 @@ function timelineRowEntries(
     | "latestRun"
     | "runningRunId"
     | "pendingApprovalRequestIds"
+    | "plainDocumentRows"
   >,
 ) {
   const visibility = input.toolCallVisibility ?? "showAll";
@@ -1659,6 +1880,9 @@ function timelineRowEntries(
       (entry) =>
         entry.kind !== "work" || !workEntryHiddenByToolCallVisibility(entry.entry, visibility),
     );
+  }
+  if (input.plainDocumentRows) {
+    shown = shown.filter((entry) => !isHiddenChatTimelineEntry(entry));
   }
   return withoutSubagentDelegationRows(settleSupersededReasoning(shown));
 }
@@ -1907,13 +2131,54 @@ export function deriveMessagesTimelineRows(
   const latestThoughtEntry = visibleActiveToolEntries.findLast(
     (entry) => entry.entry.itemType === "reasoning" && (entry.entry.detail?.trim() ?? "") !== "",
   );
+  const latestUserPrompt = timelineEntries.findLast(
+    (entry): entry is Extract<TimelineEntry, { kind: "message" }> =>
+      entry.kind === "message" && entry.message.role === "user",
+  )?.message.text;
+  const lastUserMessageIndex = timelineEntries.findLastIndex(
+    (entry) => entry.kind === "message" && entry.message.role === "user",
+  );
+  // In Chat mode, once the assistant starts speaking in the active turn, hide the top live row.
+  const chatReplyStarted =
+    Boolean(input.plainDocumentRows) &&
+    input.isWorking &&
+    input.latestRun?.turnEnded !== true &&
+    timelineEntries
+      .slice(lastUserMessageIndex + 1)
+      .some(
+        (entry) =>
+          entry.kind === "message" &&
+          entry.message.role === "assistant" &&
+          (entry.message.streaming || (entry.message.text?.trim() ?? "") !== ""),
+      );
+  const userPromptByRunId = new Map<RunId, string>();
+  for (const entry of timelineEntries) {
+    if (entry.kind === "message" && entry.message.role === "user" && entry.message.runId) {
+      userPromptByRunId.set(entry.message.runId, entry.message.text);
+    }
+  }
   const activeWorkPlacementEntryId = latestVisibleToolEntry?.id;
   const activeWorkRow =
-    activeWorkAnchor && latestVisibleToolEntry && !latestToolFailed
+    activeWorkAnchor &&
+    latestVisibleToolEntry &&
+    !latestToolFailed &&
+    !(chatReplyStarted && latestToolKeepsActivityLive)
       ? (() => {
           const groupId = workGroupId(activeWorkAnchor.id);
           // Default live work groups collapsed unless the user explicitly opens them.
           const expanded = input.expandedWorkGroupIds?.has(groupId) ?? false;
+          const entries = visibleActiveToolEntries.map((entry) => entry.entry);
+          const displayLabel = input.plainDocumentRows
+            ? deriveChatActivityTitle({
+                entries,
+                userPrompt:
+                  (activeWorkAnchor.entry.runId
+                    ? userPromptByRunId.get(activeWorkAnchor.entry.runId)
+                    : undefined) ?? latestUserPrompt,
+                active: latestToolKeepsActivityLive,
+                resolve,
+              })
+            : undefined;
           return {
             kind: "work-live" as const,
             id: latestToolKeepsActivityLive
@@ -1921,11 +2186,12 @@ export function deriveMessagesTimelineRows(
               : `work-live:${activeWorkAnchor.id}`,
             createdAt: activeWorkAnchor.createdAt,
             entry: (latestRunningToolEntry ?? latestVisibleToolEntry).entry,
-            groupedEntries: visibleActiveToolEntries.map((entry) => entry.entry),
+            groupedEntries: entries,
             groupId,
             expanded,
             active: latestToolKeepsActivityLive,
             ...(latestThoughtEntry ? { thought: latestThoughtEntry.entry } : {}),
+            ...(displayLabel !== undefined ? { displayLabel } : {}),
           };
         })()
       : null;
@@ -2013,6 +2279,7 @@ export function deriveMessagesTimelineRows(
   const appendWorkingRow = () => {
     if (compactionOnlyRunFinished || zenAnswerLanded) return;
     if (runningCompactionRunId !== null && activeCompactionRunId === null) return;
+    if (input.plainDocumentRows && activeCompactionRunId === null) return;
     nextRows.push({
       kind: "working",
       id: "working-indicator-row",
@@ -2232,10 +2499,22 @@ export function deriveMessagesTimelineRows(
       );
       if (visibleGroupedEntries.length > 0) {
         const activeInProgressToolEntries = visibleGroupedEntries.filter(workEntryIsInActiveRun);
-        if (activeInProgressToolEntries.length > 0) {
+        const groupPrompt =
+          (timelineEntry.entry.runId
+            ? userPromptByRunId.get(timelineEntry.entry.runId)
+            : undefined) ?? latestUserPrompt;
+        if (activeInProgressToolEntries.length > 0 && !chatReplyStarted) {
           const groupId = workGroupId(timelineEntry.id);
           const expanded = input.expandedWorkGroupIds?.has(groupId) ?? false;
           const latestActiveToolEntry = activeInProgressToolEntries.at(-1)!;
+          const displayLabel = input.plainDocumentRows
+            ? deriveChatActivityTitle({
+                entries: visibleGroupedEntries,
+                userPrompt: groupPrompt,
+                active: true,
+                resolve,
+              })
+            : undefined;
           nextRows.push({
             kind: "work-live",
             id: `work-live:${timelineEntry.id}`,
@@ -2245,6 +2524,7 @@ export function deriveMessagesTimelineRows(
             groupId,
             expanded,
             active: true,
+            ...(displayLabel !== undefined ? { displayLabel } : {}),
           });
           hasActivityRow = true;
           if (expanded) {
@@ -2263,8 +2543,14 @@ export function deriveMessagesTimelineRows(
             createdAt: timelineEntry.createdAt,
             groupedEntries: visibleGroupedEntries,
             isExpandedToolGroup: false,
-            displayLabel:
-              toolGroupAction(singleEntry) === "edit"
+            displayLabel: input.plainDocumentRows
+              ? deriveChatActivityTitle({
+                  entries: visibleGroupedEntries,
+                  userPrompt: groupPrompt,
+                  active: false,
+                  resolve,
+                })
+              : toolGroupAction(singleEntry) === "edit"
                 ? summarizeToolGroup(visibleGroupedEntries, resolve).summary
                 : singleToolCallLabel(singleEntry, resolve),
           });
@@ -2291,8 +2577,14 @@ export function deriveMessagesTimelineRows(
             groupId,
             hiddenCount: visibleGroupedEntries.length,
             expanded,
-            summary:
-              singleEntry !== null && !workLogEntryIsToolLike(singleEntry)
+            summary: input.plainDocumentRows
+              ? deriveChatActivityTitle({
+                  entries: visibleGroupedEntries,
+                  userPrompt: groupPrompt,
+                  active: false,
+                  resolve,
+                })
+              : singleEntry !== null && !workLogEntryIsToolLike(singleEntry)
                 ? singleEntry.label
                 : summarizeToolGroup(visibleGroupedEntries, resolve).summary,
             summaryKind,
@@ -2501,6 +2793,7 @@ export function deriveMessagesTimelineRows(
     input.isWorking &&
     input.latestRun?.turnEnded !== true &&
     !replyIsStreaming &&
+    !chatReplyStarted &&
     !setupOwnsWorkingSlot &&
     !hasActiveCompaction &&
     !compactionOnlyRunFinished &&
@@ -2527,11 +2820,22 @@ export function deriveMessagesTimelineRows(
         unsettledRunId === null
           ? 0
           : runningSubagentsAtRunTail(input.timelineEntries, unsettledRunId);
+      const thinkingLabel =
+        waitingOn > 0
+          ? waitingOnSubagentsLabel(waitingOn, resolve)
+          : input.plainDocumentRows
+            ? deriveChatActivityTitle({
+                entries: [],
+                userPrompt: latestUserPrompt,
+                active: true,
+                resolve,
+              })
+            : undefined;
       nextRows.push({
         kind: "thinking",
         id: LIVE_ACTIVITY_ROW_ID,
         createdAt: input.activeTurnStartedAt ?? null,
-        ...(waitingOn > 0 ? { label: waitingOnSubagentsLabel(waitingOn, resolve) } : {}),
+        ...(thinkingLabel !== undefined ? { label: thinkingLabel } : {}),
       });
     }
   }
@@ -3005,6 +3309,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.groupId === bw.groupId &&
         a.expanded === bw.expanded &&
         a.active === bw.active &&
+        a.displayLabel === bw.displayLabel &&
         Equal.equals(a.entry, bw.entry) &&
         Equal.equals(a.groupedEntries, bw.groupedEntries)
       );

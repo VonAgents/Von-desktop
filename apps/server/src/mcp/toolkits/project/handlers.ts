@@ -697,11 +697,27 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           return { saved: false, created: false, reason: "Memory is turned off." };
         }
         const context = yield* loadCaller();
+        const ownerProjectId = Option.getOrNull(
+          yield* Effect.option(resolveProjectId(context, input.projectId)),
+        );
+        const ownerMemoryMode =
+          ownerProjectId === null
+            ? undefined
+            : yield* (yield* Project.ProjectService)
+                .getById(ownerProjectId, { includeDeleted: true })
+                .pipe(
+                  Effect.map((project) => Option.getOrUndefined(project)?.memoryMode),
+                  Effect.orElseSucceed(() => undefined),
+                );
         const scope = input.scope ?? (input.projectId !== undefined ? "project" : "global");
         const projectId =
-          scope === "project"
-            ? Option.getOrNull(yield* Effect.option(resolveProjectId(context, input.projectId)))
-            : null;
+          ownerMemoryMode === "notebook"
+            ? ownerProjectId
+            : ownerMemoryMode === "global"
+              ? null
+              : scope === "project"
+                ? ownerProjectId
+                : null;
         const result = yield* memory
           .save({
             ...(input.id === undefined ? {} : { id: input.id }),

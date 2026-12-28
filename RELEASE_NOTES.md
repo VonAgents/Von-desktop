@@ -1,20 +1,21 @@
-## What's New in v1.0.8
+## What's New in v1.0.9
 
-### Reliable Task List Completion
+### Chat Mode AI Overhaul & Tool Lockdown
 
-- **Automatic task settlement when runs end:** Closing a run now settles its `todo_list` plan, execution node, and turn item atomically across normal completion, runtime loss, manual interrupt, and restart/shutdown recovery—completing active `running` steps (with durations) on completed runs and superseding/demoting unfinished steps on failed, interrupted, or cancelled runs so task drawers never stay stuck spinning after the AI finishes.
-- **Provider & UI fixes:** Mapped Antigravity `skipped` steps to `cancelled`, fixed Codex and Cursor plan completion statuses, guarded `ChatView` against stale settled-run task lists (clearing already-persisted stuck lists on reload), switched task row keys to stable step IDs, and added breathing room above the composer seam.
+- **Conversation-and-web-only Chat mode:** Rewrote `CHAT_MODE_SYSTEM_PROMPT` to keep Chat responses natural, direct, and free of coding/harness jargon, and locked down Claude, Antigravity, Codex, and OpenCode Chat sessions to block local filesystem reading and shell/terminal tools while preserving web search, page fetching, and connected apps.
+- **Inline attachment text extraction:** Added `chatAttachmentText` so attached PDF, Office, and plain-text/Markdown/CSV/JSON files are sanitized, bounded, and injected directly into Chat prompt context without needing file-read or shell tools.
+- **Approval-safe client sends:** Updated `useComposerSend` to send `"approval-required"` in Chat mode across both thread creation and turn dispatch.
 
-### Connected Apps, Skills & Customize Redesign
+### Deep Thinking & Calm Chat Working Indicator
 
-- **App & skill detail pages:** Added dedicated `ConnectorDetailPage`, `SkillDetailPage`, built-in skills catalog, and connector showcase views with URL-backed deep links (`/customize?app=...` and `/customize?skill=...`).
-- **Dynamic connected-app prompts:** Added `connectedAppsPrompt` with `Use <App>:` mention detection, bounded dynamic Composio action discovery, refreshed connector/skill MCP tools, and clearer work-log summaries for connector calls.
+- **Deep Thinking mode in Chat:** Added the Deep Thinking composer toggle and wired `deepThinking` end to end through thread launch, `thread.create`, `message.dispatch`, `Orchestrator`, `ProviderSessionManager`, and MCP capabilities for multi-pass autonomous research and document self-checking.
+- **Quiet crescent indicator & curated word list:** Replaced noisy tool/brain icon boxes in Chat mode with the morphing crescent logo beside `OcChatPixelWord` (3,000+ curated calm phrases), kept raw reasoning prose hidden from the Chat timeline, and automatically hid the top live row once the assistant starts replying.
 
-### Smarter Auto-Memory & Recall
+### Connected Apps & Human-Readable Action Summaries
 
-- **Auto-memory extraction & ranking:** Added `AutoMemoryService` to capture durable user and project facts automatically while filtering secrets and Luhn-valid payment card numbers, paired with stemmed/concept-group relevance scoring and active-app context signals in `MemoryStore`.
+- **Plain-English connector templates:** Added `connectorActionPresentation` with curated labels and grouped summaries for Gmail, Calendar, Drive, Docs, Sheets, Slack, Notion (including archive), Linear, and GitHub, wired through `deckMcpToolPresentation`, work-log presentation, and `deckToolSummary`.
+- **Expanded quick actions:** Updated `connectedAppsPrompt` with label management, archive, trash, and common app actions plus notebook-preferred connector ordering.
 
-### Charts, Composer & Settings Polish
+### Notebook Memory Scope & Creation Options
 
-- **In-chat charts & stricter `deck-ui` parsing:** Added Recharts-backed `chart.tsx` UI components and broadened `deck-ui` spec parsing for numeric/boolean cells and `danger` tones.
-- **New project dialog & UI polish:** Added `CreateProjectDialog`, spring-animated `ComposerTopTray` height transitions, refined work-log rows/icons, queued-runs/directive chip polish, improved connected-apps display in account panels, moved Text generation settings to `/settings/chat`, and included the `fix(ci)` typecheck fixes across scripts, web, and server.
+- **Per-notebook memory and instructions:** Added SQLite migration `135_NotebookMemoryAndTasks` with `memory_mode` (`notebook`, `global`, or `both`), optional standing `instructions`, and `default_connector_ids`. Enforced memory scope across `MemoryStore`, `AutoMemoryService`, and `memory_save`, and updated `NewNotebookDialog` with memory selector, starter task chips, instructions textarea, and preferred connected-app checkboxes.

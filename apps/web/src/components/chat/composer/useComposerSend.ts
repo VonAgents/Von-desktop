@@ -4,6 +4,7 @@ import { thrownErrorMessage } from "@von/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { isClearComposerCommand, parseSideChatCommand } from "@von/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../../stores/worktreeRepositoryChoiceStore";
+import { readDeepThinkingEnabled, setDeepThinkingEnabled } from "./deepThinkingArms";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
   mergeDirectPreviewAnnotation,
@@ -1569,7 +1570,7 @@ export function useComposerSend(input: ComposerSendInput) {
                       projectId: activeProject.id,
                       title,
                       modelSelection: threadCreatePayload.modelSelection,
-                      runtimeMode: isChatWorkspaceMode ? "full-access" : runtimeMode,
+                      runtimeMode: isChatWorkspaceMode ? "approval-required" : runtimeMode,
                       interactionMode: turnInteractionMode,
                       ...(isChatWorkspaceMode ? { workspaceMode: "chat" as const } : {}),
                       branch: threadCreatePayload.branch,
@@ -1620,10 +1621,13 @@ export function useComposerSend(input: ComposerSendInput) {
           },
           modelSelection: ctxSelectedModelSelection,
           titleSeed: title,
-          runtimeMode,
+          runtimeMode: isChatWorkspaceMode ? "approval-required" : runtimeMode,
           interactionMode: turnInteractionMode,
           dispatchMode: turnDispatchMode,
           ...(freshArm === undefined ? {} : { freshContext: true }),
+          ...(isChatWorkspaceMode && readDeepThinkingEnabled(routeThreadKey)
+            ? { deepThinking: true }
+            : {}),
           ...(bootstrap ? { bootstrap } : {}),
           createdAt: messageCreatedAt,
         },
@@ -1664,6 +1668,12 @@ export function useComposerSend(input: ComposerSendInput) {
         }
         setKeepFullHistory(routeThreadKey, false);
         if (freshArm !== undefined) disarmFreshSession(routeThreadKey, freshArm);
+        if (isChatWorkspaceMode && readDeepThinkingEnabled(routeThreadKey)) {
+          const promotedKey = scopedThreadKey(scopeThreadRef(environmentId, threadIdForSend));
+          if (promotedKey !== routeThreadKey) {
+            setDeepThinkingEnabled(promotedKey, true);
+          }
+        }
         clearUsageLimitsFor(routeThreadKey);
         if (turnUsesAttachmentUploads) {
           releaseDraftAttachments(composerAttachmentsSnapshot);
